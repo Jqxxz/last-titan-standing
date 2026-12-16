@@ -1,0 +1,10 @@
+bin/
+obj/
+publish/
+dist/
+autotest/
+.vs/
+.claude/
+*.user
+*.log
+*.tmp
