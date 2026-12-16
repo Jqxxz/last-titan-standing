@@ -13,7 +13,7 @@ public class EnemyDef
 }
 
 /// <summary>Quadruped crystal kaiju with a melee/charge/spit/slam/beam AI.</summary>
-public class EnemyTitan
+public partial class EnemyTitan
 {
     public enum St { Emerge, Stalk, Windup, Attack, Recover, Stagger, Dead }
     public enum Atk { Swipe, Charge, Spit, Slam, Beam }
@@ -21,12 +21,12 @@ public class EnemyTitan
     public static readonly EnemyDef Skarrgoth = new()
     {
         Name = "SKARRGOTH", Title = "THE CRYSTAL DEVOURER", Hp = 4200, Scale = 1.3f, Speed = 24, Damage = 1,
-        Skin = new(0.2f, 0.13f, 0.11f), Crystal = new(1f, 0.38f, 0.12f), Eye = new(1f, 0.85f, 0.2f), Points = 25000, Ep = 8
+        Skin = new(0.3f, 0.2f, 0.16f), Crystal = new(1f, 0.38f, 0.12f), Eye = new(1f, 0.85f, 0.2f), Points = 25000, Ep = 8
     };
     public static readonly EnemyDef Kronaxis = new()
     {
         Name = "KRONAXIS", Title = "THE VOID MONARCH", Hp = 7500, Scale = 1.65f, Speed = 26, Damage = 1.35f, HasBeam = true,
-        Skin = new(0.12f, 0.1f, 0.17f), Crystal = new(0.85f, 0.25f, 1f), Eye = new(1f, 0.2f, 0.4f), Points = 60000, Ep = 15
+        Skin = new(0.21f, 0.17f, 0.27f), Crystal = new(0.85f, 0.25f, 1f), Eye = new(1f, 0.2f, 0.4f), Points = 60000, Ep = 15
     };
 
     public EnemyDef Def;
@@ -47,15 +47,13 @@ public class EnemyTitan
     bool hitDone;
     int spitCount;
     float atkCooldown = 2.5f;
-    readonly Vector3[] crystals;
-    readonly Vector3[] tail = new Vector3[7];
-    bool tailInit;
+    float curSpd;
+    public bool Puppet;   // preview: animate only
     readonly Dictionary<Atk, float> cds = new();
 
     public float S => Def.Scale;
     public float Radius => 22f * S;
     public Vector3 BodyCenter => Pos + Vector3.UnitY * 22f * S;
-    public Vector3 HeadPos => Pos + MX.Fwd(Yaw) * 32 * S + Vector3.UnitY * (20 + rear * 14) * S;
     public bool Alive => State != St.Dead;
     public bool Targetable => State != St.Dead && State != St.Emerge;
 
@@ -64,16 +62,13 @@ public class EnemyTitan
         Def = def; Pos = spawn; Yaw = yaw; Hp = def.Hp;
         Pos.Y = World.Height(spawn.X, spawn.Z) - 45 * S;
         StateDur = 5f;
-        var r = new Random(def.Name.GetHashCode());
-        crystals = new Vector3[18];
-        for (int i = 0; i < crystals.Length; i++)
-            crystals[i] = new Vector3((float)(r.NextDouble() * 2 - 1) * 9f, 8 + (float)r.NextDouble() * 4, (float)(r.NextDouble() * 2 - 1) * 18f);
     }
 
     void Go(St s, float dur) { State = s; T = 0; StateDur = dur; hitDone = false; }
 
     public void Update(float dt, GameSession g)
     {
+        if (Puppet) { time += dt; Pos.Y = World.Height(Pos.X, Pos.Z); State = St.Stalk; lookTargetYaw = Yaw; Animate(dt, 0); return; }
         time += dt; T += dt;
         hurtFlash = MathF.Max(0, hurtFlash - dt * 3);
         foreach (var k in cds.Keys.ToList()) cds[k] -= dt;
@@ -153,7 +148,7 @@ public class EnemyTitan
         if (State != St.Emerge && State != St.Dead)
         {
             if (State != St.Attack || Attack != Atk.Charge) Pos += MX.Fwd(Yaw) * moveSpeed * dt;
-            Pos.X = MX.Clamp(Pos.X, -1900, 1900); Pos.Z = MX.Clamp(Pos.Z, -1900, 1900);
+            Pos.X = MX.Clamp(Pos.X, -World.PlayHalf, World.PlayHalf); Pos.Z = MX.Clamp(Pos.Z, -World.PlayHalf, World.PlayHalf);
             Pos.Y = MX.Damp(Pos.Y, World.Height(Pos.X, Pos.Z), 10, dt);
             // separate from the player
             float minD = Radius + p.Radius * 0.9f;
@@ -161,6 +156,7 @@ public class EnemyTitan
             if (dl < minD && dl > 0.01f) { Pos += d2 / dl * (minD - dl) * 0.6f; p.Pos -= d2 / dl * (minD - dl) * 0.4f; }
             float spd = MathF.Abs(moveSpeed) + (State == St.Attack && Attack == Atk.Charge ? chargeSpeed : 0);
             walk = MX.Damp(walk, MX.Sat(spd / 15f), 5, dt);
+            curSpd = spd;
             phase += spd / (14 * S) * MathF.PI * dt * 0.8f;
             if (spd > 3)
             {
@@ -168,9 +164,9 @@ public class EnemyTitan
                 World.BodyContact(Pos, Radius * 0.9f, 35 * S, 250f, dt);
                 World.ScoreToPlayer = true;
             }
-            if (walk > 0.3f && MX.Chance(dt * 2.5f)) { Sfx.Play(Snd.Stomp, 0.35f, MX.R(1.0f, 1.2f), Pos, 0.2f); CameraRig.ShakeAt(Pos, 0.25f); }
         }
-        UpdateTail(dt);
+        lookTargetYaw = MX.YawOf(toP);
+        Animate(dt, curSpd);
     }
 
     void ChooseAttack(float dist, GameSession g)
@@ -342,130 +338,5 @@ public class EnemyTitan
         }
         if (knock.LengthSquared() > 0.01f) Pos += MX.Flat(knock) * 0.15f;
         return false;
-    }
-
-    void UpdateTail(float dt)
-    {
-        var back = -MX.Fwd(Yaw);
-        var root = Pos + back * 26 * S + Vector3.UnitY * 18 * S;
-        if (!tailInit) { for (int i = 0; i < tail.Length; i++) tail[i] = root + back * i * 6 * S; tailInit = true; }
-        tail[0] = root;
-        for (int i = 1; i < tail.Length; i++)
-        {
-            var sway = MX.Right(Yaw) * MathF.Sin(time * 2f - i * 0.5f) * 0.3f;
-            var want = tail[i - 1] + Vector3.Normalize(back + sway - Vector3.UnitY * 0.25f) * 6.5f * S;
-            tail[i] = MX.Damp(tail[i], want, 6, dt);
-            var d = tail[i] - tail[i - 1]; float l = d.Length();
-            if (l > 0.01f) tail[i] = tail[i - 1] + d / l * 6.5f * S;
-            float gy = World.Height(tail[i].X, tail[i].Z) + 2 * S;
-            if (tail[i].Y < gy) tail[i].Y = gy;
-        }
-    }
-
-    public void Submit()
-    {
-        float s = S;
-        float bodyPitch = -rear * 0.35f + (State == St.Dead ? 0 : 0);
-        float roll = State == St.Dead ? MX.Smooth(0, 2f, DeathT) * 1.2f : MathF.Sin(phase) * 0.04f * walk;
-        var q = MX.YawQ(Yaw) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, bodyPitch) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, roll);
-        var body = Pos + Vector3.UnitY * (22 + rear * 6 - MathF.Abs(MathF.Sin(phase)) * 1.2f * walk) * s;
-        Vector3 L(float x, float y, float z) => body + Vector3.Transform(new Vector3(x, y, z) * s, q);
-        var skin = Vector3.Lerp(Def.Skin, new Vector3(0.8f, 0.2f, 0.1f), hurtFlash * 0.5f);
-        float glowK = (Enraged ? 1.6f : 1f) * (State == St.Windup ? 1.5f + MathF.Sin(time * 25) * 0.5f : 1f) * (State == St.Dead ? MathF.Max(0, 1 - DeathT / 3) : 1);
-        int SK = Shaders.Skin;
-        float vein = Enraged ? 0.6f : 0.15f;
-        Renderer.Add(MeshKind.SphereHi, MX.Compose(body, q, new Vector3(30, 22, 48) * s), skin, SK, 0, vein);
-        Renderer.Add(MeshKind.SphereHi, MX.Compose(L(0, 5, 15), q, new Vector3(28, 26, 24) * s), skin, SK, 0, vein);
-        Renderer.Add(MeshKind.Sphere, MX.Compose(L(0, -6, 4), q, new Vector3(22, 12, 36) * s), skin * 1.4f, SK, 0, 0);
-
-        // head
-        var headQ = q * Quaternion.CreateFromAxisAngle(Vector3.UnitX, rear * 0.2f);
-        var head = L(0, 4 + rear * 4, 31);
-        var hf = Vector3.Transform(Vector3.UnitZ, headQ);
-        var hu = Vector3.Transform(Vector3.UnitY, headQ);
-        var hr = Vector3.Transform(-Vector3.UnitX, headQ);
-        Renderer.Add(MeshKind.SphereHi, MX.Compose(head, headQ, new Vector3(16, 12, 18) * s), skin, SK, 0, vein);
-        foreach (float sd in new[] { -1f, 1f })
-        {
-            var hb = head + hr * sd * 6 * s + hu * 4 * s;
-            Renderer.Limb(MeshKind.Cone, hb, hb + (hf * 10 + hu * 6 + hr * sd * 4) * s, 2.0f * s, new Vector3(0.75f, 0.7f, 0.6f));
-            var mb = head + hf * 7 * s - hu * 3 * s + hr * sd * 4 * s;
-            float open = State == St.Windup || (State == St.Attack && Attack is Atk.Spit or Atk.Beam) ? 0.6f : 0.1f;
-            Renderer.Limb(MeshKind.Cone, mb, mb + (hf * 9 - hr * sd * (3 - open * 4) - hu * 1.5f) * s, 1.6f * s, new Vector3(0.6f, 0.55f, 0.48f));
-            var eye = head + hf * 7.5f * s + hu * 2.5f * s + hr * sd * 4.2f * s;
-            Renderer.Add(MeshKind.Sphere, MX.Compose(eye, headQ, new Vector3(1.8f) * s), Def.Eye, Shaders.Emissive, 2.5f * glowK);
-        }
-
-        // legs (diagonal gait)
-        for (int i = 0; i < 4; i++)
-        {
-            float sd = i % 2 == 0 ? -1 : 1;
-            bool front = i < 2;
-            float ph = phase + (i == 0 || i == 3 ? 0 : MathF.PI);
-            float swing = MathF.Sin(ph) * 0.45f * walk;
-            float lift = MathF.Max(0, MathF.Cos(ph)) * walk;
-            var hip = L(sd * 13, -2, front ? 16 : -16);
-            var outward = Vector3.Transform(new Vector3(sd, 0, 0), MX.YawQ(Yaw));
-            var fwdv = MX.Fwd(Yaw);
-            var knee = hip + (outward * 9 + Vector3.UnitY * 2 + fwdv * swing * 10) * s;
-            var foot = new Vector3(knee.X, 0, knee.Z) + outward * 2 * s + fwdv * swing * 6 * s;
-            foot.Y = World.Height(foot.X, foot.Z) + lift * 6 * s + 1.5f * s;
-            if (front && rear > 0.3f) { foot = knee + (fwdv * 8 + Vector3.UnitY * (rear * 6 - 10)) * s; }
-            Elong(hip, knee, 7f * s, skin, SK, 1.3f);
-            Elong(knee, foot, 5f * s, skin, SK, 1.25f);
-            Renderer.Add(MeshKind.Sphere, MX.Compose(foot, MX.YawQ(Yaw), new Vector3(9, 4, 11) * s), skin * 0.8f, SK, 0, 0);
-            for (int c = -1; c <= 1; c++)
-            {
-                var cb = foot + fwdv * 4.5f * s + Vector3.Transform(new Vector3(c * 2.5f, 0, 0), MX.YawQ(Yaw)) * s;
-                Renderer.Limb(MeshKind.Cone, cb, cb + (fwdv * 3.5f - Vector3.UnitY * 1.2f) * s, 0.9f * s, new Vector3(0.7f, 0.65f, 0.55f));
-            }
-        }
-
-        // tail with club
-        for (int i = 1; i < tail.Length; i++)
-            Elong(tail[i - 1], tail[i], MX.Lerp(8f, 3f, i / (float)tail.Length) * s, skin, SK, 1.4f);
-        Renderer.Add(MeshKind.SphereHi, MX.Compose(tail[^1], Quaternion.Identity, new Vector3(11) * s), skin * 0.9f, SK, 0, vein);
-        for (int i = 0; i < 5; i++)
-        {
-            var dirc = Vector3.Normalize(new Vector3(MathF.Cos(i * 1.256f), 0.5f, MathF.Sin(i * 1.256f)));
-            Renderer.Limb(MeshKind.Cone, tail[^1], tail[^1] + dirc * 10 * s, 1.8f * s, Def.Crystal * 0.7f, Shaders.Plain, 0.8f * glowK);
-        }
-
-        // crystals on the back
-        for (int i = 0; i < crystals.Length; i++)
-        {
-            var c = crystals[i];
-            var basep = L(c.X, c.Y, c.Z);
-            var dirc = Vector3.Normalize(Vector3.Transform(new Vector3(c.X * 0.08f, 1, c.Z * 0.02f), q));
-            float h = (8 + (i % 4) * 3) * s;
-            float pulse = 0.8f + 0.3f * MathF.Sin(time * 3 + i);
-            Renderer.Limb(MeshKind.Cone, basep, basep + dirc * h, 2.6f * s, Def.Crystal, Shaders.Plain, 1.6f * glowK * pulse);
-            if (i % 3 == 0) Renderer.GlowLimb(MeshKind.Cone, basep, basep + dirc * h * 1.2f, 4f * s, Def.Crystal, 0.35f * glowK);
-        }
-        if (glowK > 0.2f) Renderer.AddLight(L(0, 14, 0), 90 * s, Def.Crystal * 1.2f * glowK);
-
-        // enemy beam
-        if (State == St.Attack && Attack == Atk.Beam)
-        {
-            Renderer.GlowLimb(MeshKind.Cyl, BeamA, BeamB, 1.6f * s, new Vector3(1f, 0.9f, 1f), 1.5f);
-            Renderer.GlowLimb(MeshKind.Cyl, BeamA, BeamB, 4.2f * s, Def.Crystal, 1.0f);
-            Renderer.AddGlow(MeshKind.Sphere, MX.Box(BeamB, new Vector3(18 * s)), Def.Crystal, 1.3f);
-        }
-        else if (State == St.Windup && Attack == Atk.Beam)
-        {
-            var mouth = head + hf * 10 * s;
-            Renderer.AddGlow(MeshKind.Sphere, MX.Box(mouth, new Vector3(6 * s * MX.Sat(T / StateDur))), Def.Crystal, 1.5f);
-        }
-        else if (State == St.Windup && Attack == Atk.Charge)
-        {
-            Renderer.AddGlow(MeshKind.Sphere, MX.Box(head, new Vector3(22 * s)), Def.Crystal, 0.15f + 0.1f * MathF.Sin(time * 30));
-        }
-    }
-
-    static void Elong(Vector3 a, Vector3 b, float r, Vector3 col, int type, float overlap)
-    {
-        var d = b - a; float len = d.Length();
-        if (len < 0.01f) return;
-        Renderer.Add(MeshKind.Sphere, MX.Compose((a + b) * 0.5f, MX.FromToY(d / len), new Vector3(r * 2, len * overlap + r * 0.5f, r * 2)), col, type, 0, 0);
     }
 }

@@ -1,6 +1,6 @@
 # Last Titan Standing
 
-A 3D kaiju destruction game for Windows. You are a 60–90 m titan in a huge city by the sea: tear it apart, fight the army, defeat rival titans and evolve.
+A 3D kaiju destruction game for Windows. You are a 60–90 m titan in a 3 km megacity by the sea: tear it apart, fight the army, defeat rival titans and evolve.
 
 ## Install
 Download `LastTitanStanding-win-x64.zip` from **Releases**, unzip it and start `LastTitanStanding.exe`.
@@ -21,13 +21,16 @@ Single standalone exe, nothing else to install.
 ## Features
 | Area | What it does |
 |---|---|
-| **Destruction** | ~420 buildings that break apart chunk by chunk. Floors above a hole fall as tumbling debris, wrecked buildings collapse in dust. Cars, trees, street lights, harbour cranes, ships, containers. |
-| **Titans** | KAIZER (balanced, blue breath), THORNBACK (armoured, green), VOLTREX (fast, violet). Fully procedural animation: walk cycle, dragging tail, attack poses, dorsal plates that glow tail-to-head while the breath charges. |
+| **City** | A 3 km × 3 km Tokyo-dense grid with ~5,000 buildings: three skyscraper districts with supertalls up to ~470 m (podium, tower and setback crown), a lattice broadcast tower, a winding river with bridges, a harbour with cranes and ships, tree-lined avenues, ~8,000 props, and a snow-capped volcano on the skyline. |
+| **Destruction** | Every building breaks apart chunk by chunk. Floors above a hole fall as tumbling debris, towers fall when their podium goes, collapses throw out billowing dust surges, glass shards and irregular rubble. |
+| **Titans** | KAIZER (balanced, blue breath), THORNBACK (armoured, spiked, club tail), VOLTREX (fast, horned, crackling arcs). Each is one seamless sculpted, skinned model with scales, teeth, claws and a jointed jaw. |
+| **Animation** | Skeletal rig with planted feet (two-bone IK), weight shift and hip sway, spine twist into claw swipes, head and neck aiming, a physically dragged tail, and dorsal plates that glow tail-to-head while the breath charges. Rival titans walk on four IK-planted legs and rear up to attack. |
 | **Abilities** | Health, stamina and energy. Breath with charge-up and cooldown, claw combo, tail whip, stomp, jump, roar. Specials: Dorsal Flare, Nuclear Pulse, Titan Rage. |
 | **Enemies** | SKARRGOTH rises from the ocean (swipe, charge, magma spit, slam). KRONAXIS adds a beam. AI with telegraphed attacks, stagger and enrage. Tanks, helicopters and jets over 5 threat levels. |
 | **Scoring** | Combo multiplier up to x8, score feed and popups, boss health bars. |
 | **Progression** | Evolution Points from each run (1 per 2,500 points, +8 per titan). 4 forms per titan (Juvenile → Apex → Burning → Thermonuclear) and 9 mutations. Victory, then endless mode. |
-| **Look & sound** | Sunset city with lit windows, animated ocean, fire, smoke, explosions, dynamic lights, bloom, FXAA, cinematic boss intros, camera shake. All sounds and music are synthesised in code. |
+| **Graphics** | HDR rendering with filmic tonemapping, physically based materials (GGX specular, Fresnel, roughness/metalness), wet glossy skin with subsurface tint, soft Poisson-filtered sun shadows, screen-space ambient occlusion and volumetric sun shafts. Quality presets from **Potato** (50% resolution, no shadows, for old laptops) to **Ultra** (125% supersampling), plus individual options for resolution, shadows, AO, sun shafts, bloom, effects, draw distance and an FPS limit. |
+| **Look & sound** | Blue-hour sky and haze, sun shadow maps, reflective glass facades with whole lit office floors, animated ocean and river, layered explosions (flash, fireball, lit smoke, streaking sparks, chunks), flames and embers, molten breath scars, splashes, dynamic lights, bloom, ACES tonemapping, FXAA, cinematic boss intros. All sounds and music are synthesised in code. |
 
 ## Develop
 Needs the .NET 8 SDK.
@@ -36,15 +39,18 @@ dotnet run -c Release          # play from source
 .\build.ps1                    # standalone exe + release zip in dist\
 .\build.ps1 -Test              # also run the automated play-through
 ```
-`LastTitanStanding.exe --autotest <folder> [--bosses] [--titan voltrex] [--form 3] [--abilities]` plays the game by itself, saves screenshots and logs FPS and game state to `<folder>\log.txt`.
+`LastTitanStanding.exe --autotest <folder> [--bosses] [--preview] [--titan voltrex] [--form 3] [--abilities] [--noshadow]` plays the game by itself (or with `--preview` shows every titan from three angles), saves screenshots and logs FPS and game state to `<folder>\log.txt`.
+
+Models are sculpted in code from signed-distance shapes (`src/Render/MeshBaker.cs`) and baked once on first start into `%LOCALAPPDATA%\LastTitanStanding\cache`.
 
 ## Structure
 ```
 src/App.cs            window, main loop, all menu screens
 src/Game/             GameSession (combat, scoring, waves, military spawns), camera, progression data
-src/Actors/           PlayerTitan, EnemyTitan, Military (tanks, helicopters, jets, projectiles)
+src/Actors/           PlayerTitan (+PlayerRig), EnemyTitan (+EnemyRig), TitanShapes (sculpts), Military
 src/World/            city generation, destructible buildings, damage/raycast queries, debris
-src/Render/           instanced renderer, GLSL shaders, post-processing, particles
+src/Render/           instanced renderer, shadow maps, GLSL shaders, post-processing, particles,
+                      MeshBaker (SDF sculpting + surface nets), SkinnedModel (CPU skinning), Meshes (props/vehicles)
 src/Audio/            procedural sound effects and music
 src/UI/               UI kit and HUD
 src/AutoTest.cs       scripted play-through used to verify builds
@@ -52,6 +58,6 @@ src/AutoTest.cs       scripted play-through used to verify builds
 Built with C# and [raylib-cs](https://github.com/raylib-cs/raylib-cs). Saves and the log are in `%LOCALAPPDATA%\LastTitanStanding`.
 
 ## Limits
-- Titans are built from primitive shapes (stylised, not realistic models).
-- No real sun shadows, only blob shadows under the titans.
+- Titans are sculpted procedurally, so they are stylised rather than hand-modelled.
+- Distant rival titans and the far skyline are not shadowed (shadows cover ~1.3 km around you).
 - Windows only.

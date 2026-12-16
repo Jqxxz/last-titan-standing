@@ -54,6 +54,7 @@ public static class Debris
                 float half = MathF.Min(d.Size.Y, MathF.Min(d.Size.X, d.Size.Z)) * 0.45f;
                 if (d.Pos.Y - half < g)
                 {
+                    if (g < World.WaterLevel && d.Vel.Y < -6f && d.Size.X > 3) Effects.Splash(d.Pos, d.Size.X * 0.8f);
                     if (d.Big && d.Vel.Y < -8f)
                     {
                         OnBigImpact?.Invoke(d.Pos, d.Size.Length());
@@ -81,9 +82,9 @@ public static class Debris
             ref var d = ref ds[i];
             var to = d.Pos - cam;
             float dist2 = to.LengthSquared();
-            if (dist2 > 1800f * 1800f) continue;
+            if (dist2 > 1800f * 1800f * Renderer.DrawDist * Renderer.DrawDist) continue;
             if (dist2 > 900 && Vector3.Dot(to, camFwd) < -40) continue;
-            Renderer.Add(MeshKind.Cube, MX.Compose(d.Pos, d.Rot, d.Size), d.Col, d.Type, 0, d.Extra);
+            Renderer.Add(d.Big || d.Type == Shaders.Building && dist2 > 300 * 300 ? (int)MeshKind.Cube : Meshes.Debris, MX.Compose(d.Pos, d.Rot, d.Size), d.Col, d.Type, 0, d.Extra);
         }
     }
 }

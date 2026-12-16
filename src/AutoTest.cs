@@ -13,10 +13,11 @@ public class AutoTest
     readonly List<float> frameTimes = new();
     long scoreAtBoss;
 
-    public AutoTest(string dir, bool bosses = false)
+    public AutoTest(string dir, bool bosses = false, bool preview = false)
     {
         this.dir = dir;
         if (bosses) { BossScript(); return; }
+        if (preview) { PreviewScript(); return; }
         Directory.CreateDirectory(dir);
         foreach (var f in Directory.GetFiles(dir, "*.png")) File.Delete(f);
         if (File.Exists(Path.Combine(dir, "log.txt"))) File.Delete(Path.Combine(dir, "log.txt"));
@@ -26,7 +27,7 @@ public class AutoTest
         Shot(4f, "02_select");
         At(5f, "evolution", () => App.TestGo(Screen.Evolution));
         Shot(6f, "03_evolution");
-        At(7f, "settings", () => App.TestGo(Screen.Settings));
+        At(7f, "settings", () => { App.TestGo(Screen.Settings); App.TestSettingsTab(1); });
         Shot(8f, "04_settings");
         At(9f, "play", () => { App.TestGo(Screen.Main); App.TestGo(Screen.Playing); GameInput.Scripted = true; });
         Shot(11f, "05_game_start");
@@ -84,6 +85,35 @@ public class AutoTest
         At(60f, "menu", () => { GameInput.Scripted = false; App.TestBackToMenu(); });
         Shot(61.5f, "22_menu_after");
         At(62f, "quit", () => { Report(); App.TestQuit(); });
+    }
+
+    void PreviewScript()
+    {
+        Directory.CreateDirectory(dir);
+        foreach (var f in Directory.GetFiles(dir, "*.png")) File.Delete(f);
+        At(0.5f, "select", () => App.TestGo(Screen.Select));
+        float t0 = 1.5f;
+        foreach (var id in new[] { "kaizer", "thornback", "voltrex" })
+        {
+            string tid = id;
+            At(t0, "pick " + tid, () => App.TestPreview(tid, 0, -MathF.PI * 0.5f));
+            Shot(t0 + 1.2f, $"p_{tid}_front");
+            At(t0 + 1.4f, "side", () => App.TestPreview(tid, -1, -MathF.PI * 0.5f + 1.3f));
+            Shot(t0 + 2.4f, $"p_{tid}_side");
+            At(t0 + 2.6f, "back", () => App.TestPreview(tid, -1, MathF.PI * 0.5f - 0.5f));
+            Shot(t0 + 3.6f, $"p_{tid}_back");
+            t0 += 4f;
+        }
+        foreach (var en in new[] { "SKARRGOTH", "KRONAXIS" })
+        {
+            string n = en;
+            At(t0, "enemy " + n, () => App.TestPreviewEnemy(n, -MathF.PI * 0.5f));
+            Shot(t0 + 1.5f, $"e_{n}_front");
+            At(t0 + 1.7f, "side", () => App.TestPreviewEnemy(n, -MathF.PI * 0.5f + 1.4f));
+            Shot(t0 + 2.9f, $"e_{n}_side");
+            t0 += 3.2f;
+        }
+        At(t0, "quit", () => App.TestQuit());
     }
 
     void BossScript()

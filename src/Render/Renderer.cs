@@ -5,74 +5,91 @@ namespace LastTitan;
 
 public enum MeshKind { Cube, Sphere, Cyl, Cone, SphereHi, Tube, Terrain, Ocean, Count }
 
-/// <summary>Instanced world renderer with dynamic point lights, sky, ocean and a bloom/FXAA post chain.</summary>
+/// <summary>Instanced world renderer: registered meshes, skinned models, sun shadow map, dynamic point lights,
+/// sky, ocean and a bloom/FXAA/tonemap post chain.</summary>
 public static unsafe class Renderer
 {
     class Batch { public Matrix4x4[] M = new Matrix4x4[256]; public int N; }
 
-    static readonly Mesh[] meshes = new Mesh[(int)MeshKind.Count];
-    static readonly Batch[] opaque = new Batch[(int)MeshKind.Count];
-    static readonly Batch[] additive = new Batch[(int)MeshKind.Count];
-    static Material worldMat;
-    static Shader world, bright, blur, composite;
-    static RenderTexture2D sceneRT, bloomA, bloomB;
-    static int rtW, rtH;
+    static readonly List<Mesh> meshes = new();
+    static readonly List<Batch> opaque = new();
+    static readonly List<Batch> additive = new();
+    static readonly List<(Mesh mesh, Matrix4x4 m)> skinned = new();
+    static Material worldMat, shadowMat;
+    static Shader world, shadowSh, bright, blur, composite;
+    static RenderTexture2D sceneRT, bloomA, bloomB, shadowRT, aoA, aoB, raysRT;
+    static int rtW, rtH, shadowSize, scrW, scrH;
+    static bool hdr = true;
+    static Shader ssaoSh, aoBlurSh, raysSh;
+    static int uSsDepth, uSsProj, uSsNear, uSsFar, uSsTexel, uSsRadius, uSsSamples, uAbTexel, uAbDepth;
+    static int uRyDepth, uRySun, uRyTint, uRyVis, uAoTex, uRaysTex, uRaysAmt, uAoAmt, uShadowTaps;
+    static Camera3D lastCam;
     public static Texture2D GlowTex, SmokeTex, ShadowTex;
 
-    // uniform locations
-    static int uViewPos, uSunDir, uSunCol, uSkyAmb, uGroundAmb, uFogCol, uFogDen, uTime, uLPos, uLCol, uLCount, uVein, uFlash;
+    static int uViewPos, uSunDir, uSunCol, uSkyAmb, uGroundAmb, uFogCol, uFogDen, uTime, uLPos, uLCol, uLCount, uVein, uFlash, uLightVP, uShadowOn, uShadowTexel;
     static int uThreshold, uDir, uBloomTex, uBloomAmt, uAberr, uVig, uDamage, uLetter, uCTime, uSat, uExpo, uTint, uTexel;
 
-    // lights
     struct Light { public Vector3 P; public float R; public Vector3 C; public float Score; }
     static readonly List<Light> lights = new();
     static readonly Vector4[] lPos = new Vector4[24], lCol = new Vector4[24];
 
-    // frame parameters (set by the game)
-    public static Vector3 SunDir = Vector3.Normalize(new Vector3(-0.82f, 0.2f, 0.32f));
-    public static Vector3 SunCol = new Vector3(1.25f, 0.72f, 0.45f);
-    public static Vector3 SkyAmb = new Vector3(0.24f, 0.25f, 0.4f);
-    public static Vector3 GroundAmb = new Vector3(0.13f, 0.09f, 0.08f);
-    public static Vector3 FogCol = new Vector3(0.36f, 0.22f, 0.22f);
-    public static float FogDen = 0.00085f;
+    // frame parameters
+    public static Vector3 SunDir = Vector3.Normalize(new Vector3(-0.86f, 0.26f, -0.42f));
+    public static Vector3 SunCol = new Vector3(1.05f, 0.6f, 0.4f);
+    public static Vector3 SkyAmb = new Vector3(0.14f, 0.18f, 0.32f);
+    public static Vector3 GroundAmb = new Vector3(0.08f, 0.065f, 0.075f);
+    public static Vector3 FogCol = new Vector3(0.36f, 0.38f, 0.55f);
+    public static float FogDen = 0.00042f;
     public static Vector3 VeinCol = new Vector3(0.2f, 0.6f, 1f);
     public static float Flash;
-    public static float Aberration, Damage, Letterbox, Saturation = 1.05f, Exposure = 1.0f;
+    public static float Aberration, Damage, Letterbox, Saturation = 1.08f, Exposure = 1.0f;
     public static Vector3 Tint = Vector3.One;
-    public static float BloomAmt = 0.9f;
+    public static float BloomAmt = 0.85f;
     public static bool BloomOn = true;
+    public static int ShadowQuality = 3;               // 0 off, 1 1024, 2 2048, 3 4096
+    public static float RenderScale = 1f;
+    public static bool SSAOOn = true, GodRaysOn = true;
+    public static int SSAOSamples = 12, ShadowTaps = 12, MaxLights = 24;
+    public static float DrawDist = 1f;
+    public static Vector3 ShadowFocus;
+    public static float ShadowExtent = 1300f;
     public static int DrawCalls;
+
+    public static int Register(Mesh m)
+    {
+        meshes.Add(m); opaque.Add(new Batch()); additive.Add(new Batch());
+        return meshes.Count - 1;
+    }
 
     public static void Init()
     {
+        for (int i = 0; i < (int)MeshKind.Count; i++) Register(default);
         meshes[(int)MeshKind.Cube] = Raylib.GenMeshCube(1, 1, 1);
-        meshes[(int)MeshKind.Sphere] = Raylib.GenMeshSphere(0.5f, 10, 12);
-        meshes[(int)MeshKind.SphereHi] = Raylib.GenMeshSphere(0.5f, 18, 22);
-        meshes[(int)MeshKind.Cyl] = Raylib.GenMeshCylinder(0.5f, 1f, 14);
-        meshes[(int)MeshKind.Cone] = Raylib.GenMeshCone(0.5f, 1f, 10);
-        meshes[(int)MeshKind.Ocean] = Raylib.GenMeshPlane(1, 1, 220, 220);
-        meshes[(int)MeshKind.Tube] = GenTube(32);
-        for (int i = 0; i < opaque.Length; i++) { opaque[i] = new Batch(); additive[i] = new Batch(); }
+        meshes[(int)MeshKind.Sphere] = Raylib.GenMeshSphere(0.5f, 12, 14);
+        meshes[(int)MeshKind.SphereHi] = Raylib.GenMeshSphere(0.5f, 20, 24);
+        meshes[(int)MeshKind.Cyl] = Raylib.GenMeshCylinder(0.5f, 1f, 16);
+        meshes[(int)MeshKind.Cone] = Raylib.GenMeshCone(0.5f, 1f, 12);
+        meshes[(int)MeshKind.Ocean] = Raylib.GenMeshPlane(1, 1, 240, 240);
+        meshes[(int)MeshKind.Tube] = GenTube(48);
 
         world = Raylib.LoadShaderFromMemory(Shaders.WorldVS, Shaders.WorldFS);
         world.Locs[(int)ShaderLocationIndex.VertexInstanceTransform] = Raylib.GetShaderLocationAttrib(world, "instanceTransform");
         world.Locs[(int)ShaderLocationIndex.MatrixMvp] = Raylib.GetShaderLocation(world, "mvp");
-        uViewPos = Raylib.GetShaderLocation(world, "viewPos");
-        uSunDir = Raylib.GetShaderLocation(world, "sunDir");
-        uSunCol = Raylib.GetShaderLocation(world, "sunCol");
-        uSkyAmb = Raylib.GetShaderLocation(world, "skyAmb");
-        uGroundAmb = Raylib.GetShaderLocation(world, "groundAmb");
-        uFogCol = Raylib.GetShaderLocation(world, "fogCol");
-        uFogDen = Raylib.GetShaderLocation(world, "fogDen");
-        uTime = Raylib.GetShaderLocation(world, "time");
-        uLPos = Raylib.GetShaderLocation(world, "lPos");
-        uLCol = Raylib.GetShaderLocation(world, "lCol");
-        uLCount = Raylib.GetShaderLocation(world, "lCount");
-        uVein = Raylib.GetShaderLocation(world, "veinCol");
-        uFlash = Raylib.GetShaderLocation(world, "flash");
+        world.Locs[(int)ShaderLocationIndex.VertexColor] = Raylib.GetShaderLocationAttrib(world, "vertexColor");
+        world.Locs[(int)ShaderLocationIndex.MapOcclusion] = Raylib.GetShaderLocation(world, "shadowMap");
+        uViewPos = Loc("viewPos"); uSunDir = Loc("sunDir"); uSunCol = Loc("sunCol"); uSkyAmb = Loc("skyAmb");
+        uGroundAmb = Loc("groundAmb"); uFogCol = Loc("fogCol"); uFogDen = Loc("fogDen"); uTime = Loc("time");
+        uLPos = Loc("lPos"); uLCol = Loc("lCol"); uLCount = Loc("lCount"); uVein = Loc("veinCol"); uFlash = Loc("flash");
+        uLightVP = Loc("lightVP"); uShadowOn = Loc("shadowOn"); uShadowTexel = Loc("shadowTexel");
         worldMat = Raylib.LoadMaterialDefault();
         worldMat.Shader = world;
-        Log.Write($"World shader id={world.Id} instLoc={world.Locs[(int)ShaderLocationIndex.VertexInstanceTransform]} mvp={world.Locs[(int)ShaderLocationIndex.MatrixMvp]}");
+
+        shadowSh = Raylib.LoadShaderFromMemory(Shaders.ShadowVS, Shaders.ShadowFS);
+        shadowSh.Locs[(int)ShaderLocationIndex.VertexInstanceTransform] = Raylib.GetShaderLocationAttrib(shadowSh, "instanceTransform");
+        shadowSh.Locs[(int)ShaderLocationIndex.MatrixMvp] = Raylib.GetShaderLocation(shadowSh, "mvp");
+        shadowMat = Raylib.LoadMaterialDefault();
+        shadowMat.Shader = shadowSh;
+        Log.Write($"World shader id={world.Id} shadow id={shadowSh.Id} inst={world.Locs[(int)ShaderLocationIndex.VertexInstanceTransform]} col={world.Locs[(int)ShaderLocationIndex.VertexColor]} smap={world.Locs[(int)ShaderLocationIndex.MapOcclusion]}");
 
         bright = Raylib.LoadShaderFromMemory(Shaders.PostVS, Shaders.BrightFS);
         blur = Raylib.LoadShaderFromMemory(Shaders.PostVS, Shaders.BlurFS);
@@ -90,44 +107,152 @@ public static unsafe class Renderer
         uExpo = Raylib.GetShaderLocation(composite, "exposure");
         uTint = Raylib.GetShaderLocation(composite, "tint");
         uTexel = Raylib.GetShaderLocation(composite, "texel");
+        uAoTex = Raylib.GetShaderLocation(composite, "aoTex");
+        uRaysTex = Raylib.GetShaderLocation(composite, "raysTex");
+        uRaysAmt = Raylib.GetShaderLocation(composite, "raysAmt");
+        uAoAmt = Raylib.GetShaderLocation(composite, "aoAmt");
+        uShadowTaps = Loc("shadowTaps");
 
-        // particle textures
-        var g = Raylib.GenImageGradientRadial(64, 64, 0f, new Color(255, 255, 255, 255), new Color(255, 255, 255, 0));
-        GlowTex = Raylib.LoadTextureFromImage(g); Raylib.UnloadImage(g);
-        var sm = Raylib.GenImageColor(64, 64, new Color(0, 0, 0, 0));
-        for (int y = 0; y < 64; y++)
-            for (int x = 0; x < 64; x++)
-            {
-                float dx = (x - 31.5f) / 31.5f, dy = (y - 31.5f) / 31.5f;
-                float r = MathF.Sqrt(dx * dx + dy * dy);
-                float n = MX.Fbm(x * 0.09f, y * 0.09f);
-                float a = MX.Sat((1 - r) * 1.6f) * MX.Sat(0.35f + n * 1.1f);
-                byte v = (byte)(200 + 55 * n);
-                Raylib.ImageDrawPixel(ref sm, x, y, new Color(v, v, v, (byte)(a * 255)));
-            }
-        SmokeTex = Raylib.LoadTextureFromImage(sm); Raylib.UnloadImage(sm);
+        ssaoSh = Raylib.LoadShaderFromMemory(Shaders.PostVS, Shaders.SsaoFS);
+        uSsDepth = Raylib.GetShaderLocation(ssaoSh, "depthTex"); uSsProj = Raylib.GetShaderLocation(ssaoSh, "proj");
+        uSsNear = Raylib.GetShaderLocation(ssaoSh, "nearP"); uSsFar = Raylib.GetShaderLocation(ssaoSh, "farP");
+        uSsTexel = Raylib.GetShaderLocation(ssaoSh, "texel"); uSsRadius = Raylib.GetShaderLocation(ssaoSh, "radius");
+        uSsSamples = Raylib.GetShaderLocation(ssaoSh, "samples");
+        aoBlurSh = Raylib.LoadShaderFromMemory(Shaders.PostVS, Shaders.AoBlurFS);
+        uAbTexel = Raylib.GetShaderLocation(aoBlurSh, "texel");
+        raysSh = Raylib.LoadShaderFromMemory(Shaders.PostVS, Shaders.RaysFS);
+        uRyDepth = Raylib.GetShaderLocation(raysSh, "depthTex"); uRySun = Raylib.GetShaderLocation(raysSh, "sunUV");
+        uRyTint = Raylib.GetShaderLocation(raysSh, "tint"); uRyVis = Raylib.GetShaderLocation(raysSh, "vis");
+
+        BuildParticleAtlases();
         var sh = Raylib.GenImageGradientRadial(64, 64, 0.2f, new Color(0, 0, 0, 170), new Color(0, 0, 0, 0));
         ShadowTex = Raylib.LoadTextureFromImage(sh); Raylib.UnloadImage(sh);
-        Raylib.SetTextureFilter(GlowTex, TextureFilter.Bilinear);
-        Raylib.SetTextureFilter(SmokeTex, TextureFilter.Bilinear);
         Raylib.SetTextureFilter(ShadowTex, TextureFilter.Bilinear);
+    }
+
+    static int Loc(string n) => Raylib.GetShaderLocation(world, n);
+
+    /// <summary>Particle atlases (2x2). Smoke: four billowy puffs. Glow: soft glow, flame, spark streak, hot core.</summary>
+    static void BuildParticleAtlases()
+    {
+        const int S = 128;
+        var smoke = Raylib.GenImageColor(S * 2, S * 2, new Color(0, 0, 0, 0));
+        var glow = Raylib.GenImageColor(S * 2, S * 2, new Color(0, 0, 0, 0));
+        for (int v = 0; v < 4; v++)
+        {
+            int ox = (v & 1) * S, oy = (v >> 1) * S;
+            for (int y = 0; y < S; y++)
+                for (int x = 0; x < S; x++)
+                {
+                    float dx = (x - S / 2 + 0.5f) / (S / 2f), dy = (y - S / 2 + 0.5f) / (S / 2f);
+                    float r = MathF.Sqrt(dx * dx + dy * dy);
+                    // smoke: lumpy billows, lit from above
+                    float n = MX.Fbm(x * 0.045f + v * 17.3f, y * 0.045f + v * 5.1f);
+                    float n2 = MX.Fbm(x * 0.11f + v * 3.7f, y * 0.11f + 9);
+                    float edge = r + (n - 0.5f) * 0.55f;
+                    float a = MX.Sat((1 - edge) * 2.2f) * MX.Sat(0.45f + n2 * 0.9f);
+                    float light = MX.Sat(0.62f - dy * 0.35f + (n2 - 0.5f) * 0.6f);
+                    byte lv = (byte)(150 + 105 * light);
+                    Raylib.ImageDrawPixel(ref smoke, ox + x, oy + y, new Color(lv, lv, lv, (byte)(a * 255)));
+                    // glow variants
+                    float g;
+                    switch (v)
+                    {
+                        case 0: g = MathF.Pow(MX.Sat(1 - r), 2.2f); break;
+                        case 1:
+                            {
+                                float fx = dx * (1.3f + dy * 0.5f), fy = dy;
+                                float fr = MathF.Sqrt(fx * fx + fy * fy * 0.55f);
+                                g = MathF.Pow(MX.Sat(1 - fr - (n - 0.5f) * 0.8f), 1.6f) * MX.Sat(1 - r * 0.9f);
+                                break;
+                            }
+                        case 2: g = MathF.Pow(MX.Sat(1 - MathF.Abs(dx) * 6f), 2) * MathF.Pow(MX.Sat(1 - MathF.Abs(dy)), 1.5f); break;
+                        default: g = MathF.Pow(MX.Sat(1 - r), 5f) + MathF.Pow(MX.Sat(1 - r), 1.5f) * 0.3f; break;
+                    }
+                    byte gv = (byte)(MX.Sat(g) * 255);
+                    Raylib.ImageDrawPixel(ref glow, ox + x, oy + y, new Color((byte)255, (byte)255, (byte)255, gv));
+                }
+        }
+        SmokeTex = Raylib.LoadTextureFromImage(smoke); Raylib.UnloadImage(smoke);
+        GlowTex = Raylib.LoadTextureFromImage(glow); Raylib.UnloadImage(glow);
+        Raylib.SetTextureFilter(SmokeTex, TextureFilter.Bilinear);
+        Raylib.SetTextureFilter(GlowTex, TextureFilter.Bilinear);
     }
 
     public static bool TerrainMissing => meshes[(int)MeshKind.Terrain].VertexCount == 0;
     public static void SetTerrain(Mesh m) => meshes[(int)MeshKind.Terrain] = m;
 
+    /// <summary>Render target with a colour texture (half-float when HDR is available) and a sampleable depth texture.</summary>
+    static RenderTexture2D LoadTarget(int w, int h, bool withDepth, bool floatColor)
+    {
+        var rt = new RenderTexture2D { Id = Rlgl.LoadFramebuffer() };
+        Rlgl.EnableFramebuffer(rt.Id);
+        var fmt = floatColor ? PixelFormat.UncompressedR16G16B16A16 : PixelFormat.UncompressedR8G8B8A8;
+        rt.Texture = new Texture2D { Id = Rlgl.LoadTexture(null, w, h, fmt, 1), Width = w, Height = h, Format = fmt, Mipmaps = 1 };
+        Rlgl.FramebufferAttach(rt.Id, rt.Texture.Id, FramebufferAttachType.ColorChannel0, FramebufferAttachTextureType.Texture2D, 0);
+        if (withDepth)
+        {
+            rt.Depth = new Texture2D { Id = Rlgl.LoadTextureDepth(w, h, false), Width = w, Height = h, Format = (PixelFormat)19, Mipmaps = 1 };
+            Rlgl.FramebufferAttach(rt.Id, rt.Depth.Id, FramebufferAttachType.Depth, FramebufferAttachTextureType.Texture2D, 0);
+        }
+        bool ok = Rlgl.FramebufferComplete(rt.Id);
+        Rlgl.DisableFramebuffer();
+        if (!ok)
+        {
+            UnloadTarget(rt);
+            if (floatColor) { Log.Write("HDR target unsupported, falling back to 8-bit"); hdr = false; return LoadTarget(w, h, withDepth, false); }
+            Log.Write("Render target creation failed");
+            return Raylib.LoadRenderTexture(w, h);
+        }
+        Raylib.SetTextureFilter(rt.Texture, TextureFilter.Bilinear);
+        return rt;
+    }
+
+    static void UnloadTarget(RenderTexture2D rt)
+    {
+        if (rt.Id == 0) return;
+        if (rt.Texture.Id != 0) Rlgl.UnloadTexture(rt.Texture.Id);
+        if (rt.Depth.Id != 0) Rlgl.UnloadTexture(rt.Depth.Id);
+        Rlgl.UnloadFramebuffer(rt.Id);
+    }
+
     static void EnsureTargets()
     {
-        int w = Raylib.GetScreenWidth(), h = Raylib.GetScreenHeight();
-        if (w == rtW && h == rtH && sceneRT.Id != 0) return;
-        if (sceneRT.Id != 0) { Raylib.UnloadRenderTexture(sceneRT); Raylib.UnloadRenderTexture(bloomA); Raylib.UnloadRenderTexture(bloomB); }
-        rtW = Math.Max(w, 64); rtH = Math.Max(h, 64);
-        sceneRT = Raylib.LoadRenderTexture(rtW, rtH);
-        bloomA = Raylib.LoadRenderTexture(rtW / 4, rtH / 4);
-        bloomB = Raylib.LoadRenderTexture(rtW / 4, rtH / 4);
-        Raylib.SetTextureFilter(sceneRT.Texture, TextureFilter.Bilinear);
-        Raylib.SetTextureFilter(bloomA.Texture, TextureFilter.Bilinear);
-        Raylib.SetTextureFilter(bloomB.Texture, TextureFilter.Bilinear);
+        int sw = Math.Max(Raylib.GetScreenWidth(), 64), sh = Math.Max(Raylib.GetScreenHeight(), 64);
+        int w = Math.Max(64, (int)(sw * RenderScale)), h = Math.Max(64, (int)(sh * RenderScale));
+        if (w != rtW || h != rtH || sceneRT.Id == 0)
+        {
+            foreach (var t in new[] { sceneRT, bloomA, bloomB, aoA, aoB, raysRT }) UnloadTarget(t);
+            rtW = w; rtH = h; scrW = sw; scrH = sh;
+            sceneRT = LoadTarget(rtW, rtH, true, hdr);
+            bloomA = LoadTarget(rtW / 4, rtH / 4, false, hdr);
+            bloomB = LoadTarget(rtW / 4, rtH / 4, false, hdr);
+            aoA = LoadTarget(rtW / 2, rtH / 2, false, false);
+            aoB = LoadTarget(rtW / 2, rtH / 2, false, false);
+            raysRT = LoadTarget(rtW / 2, rtH / 2, false, hdr);
+            Log.Write($"Render targets {rtW}x{rtH} (scale {RenderScale:0.00}, hdr {hdr})");
+        }
+        int want = ShadowQuality switch { 0 => 0, 1 => 1024, 2 => 2048, _ => 4096 };
+        if (want != shadowSize)
+        {
+            if (shadowRT.Id != 0) { Rlgl.UnloadTexture(shadowRT.Depth.Id); Rlgl.UnloadFramebuffer(shadowRT.Id); shadowRT = default; }
+            shadowSize = want;
+            if (want > 0)
+            {
+                var rt = new RenderTexture2D();
+                rt.Id = Rlgl.LoadFramebuffer();
+                rt.Texture.Width = want; rt.Texture.Height = want;
+                Rlgl.EnableFramebuffer(rt.Id);
+                rt.Depth.Id = Rlgl.LoadTextureDepth(want, want, false);
+                rt.Depth.Width = want; rt.Depth.Height = want; rt.Depth.Format = (PixelFormat)19; rt.Depth.Mipmaps = 1;
+                Rlgl.FramebufferAttach(rt.Id, rt.Depth.Id, FramebufferAttachType.Depth, FramebufferAttachTextureType.Texture2D, 0);
+                bool ok = Rlgl.FramebufferComplete(rt.Id);
+                Rlgl.DisableFramebuffer();
+                if (ok) { shadowRT = rt; worldMat.Maps[(int)MaterialMapIndex.Occlusion].Texture = rt.Depth; }
+                else { Log.Write("Shadow framebuffer incomplete; shadows disabled"); shadowSize = 0; ShadowQuality = 0; }
+            }
+            else worldMat.Maps[(int)MaterialMapIndex.Occlusion].Texture = default;
+        }
     }
 
     // ---------- submission ----------
@@ -143,11 +268,17 @@ public static unsafe class Renderer
         b.M[b.N++] = m;
     }
 
+    public static void Add(int mesh, Matrix4x4 m, Vector3 col, int type = 0, float emi = 0, float extra = 0)
+        => Push(opaque[mesh], Pack(m, col, type, emi, extra));
     public static void Add(MeshKind k, Matrix4x4 m, Vector3 col, int type = 0, float emi = 0, float extra = 0)
         => Push(opaque[(int)k], Pack(m, col, type, emi, extra));
 
-    public static void AddGlow(MeshKind k, Matrix4x4 m, Vector3 col, float emi = 1)
-        => Push(additive[(int)k], Pack(m, col, Shaders.Emissive, emi, 0));
+    public static void AddGlow(int mesh, Matrix4x4 m, Vector3 col, float emi = 1)
+        => Push(additive[mesh], Pack(m, col, Shaders.Emissive, emi, 1));
+    public static void AddGlow(MeshKind k, Matrix4x4 m, Vector3 col, float emi = 1) => AddGlow((int)k, m, col, emi);
+
+    public static void AddSkinned(Mesh mesh, Vector3 col, int type, float emi, float extra)
+        => skinned.Add((mesh, Pack(Matrix4x4.Identity, col, type, emi, extra)));
 
     public static void Box(Vector3 center, Vector3 size, Vector3 col, int type = 0, float emi = 0, float extra = 0)
         => Add(MeshKind.Cube, MX.Box(center, size), col, type, emi, extra);
@@ -158,7 +289,6 @@ public static unsafe class Renderer
     public static void Part(MeshKind k, Vector3 pos, Quaternion q, Vector3 scale, Vector3 col, int type = 0, float emi = 0, float extra = 0)
         => Add(k, MX.Compose(pos, q, scale), col, type, emi, extra);
 
-    /// <summary>Cylinder or cone between two points (mesh base at a, tip/top at b).</summary>
     public static void Limb(MeshKind k, Vector3 a, Vector3 b, float radiusA, Vector3 col, int type = 0, float emi = 0, float extra = 0)
     {
         var d = b - a; float len = d.Length(); if (len < 0.001f) return;
@@ -171,22 +301,58 @@ public static unsafe class Renderer
         AddGlow(k, MX.Compose(a, MX.FromToY(d / len), new Vector3(radius * 2, len, radius * 2)), col, emi);
     }
 
-    public static void AddLight(Vector3 p, float radius, Vector3 col)
-    {
-        lights.Add(new Light { P = p, R = radius, C = col });
-    }
+    public static void AddLight(Vector3 p, float radius, Vector3 col) => lights.Add(new Light { P = p, R = radius, C = col });
 
     // ---------- frame ----------
+    static void RenderShadows()
+    {
+        if (shadowSize == 0) return;
+        var up = MathF.Abs(SunDir.Y) > 0.95f ? Vector3.UnitZ : Vector3.UnitY;
+        var fwd = -SunDir;
+        var right = Vector3.Normalize(Vector3.Cross(fwd, up));
+        var upv = Vector3.Cross(right, fwd);
+        float texel = ShadowExtent / shadowSize;
+        Raylib.SetShaderValue(world, uShadowTaps, ShadowTaps, ShaderUniformDataType.Int);
+        var f = ShadowFocus;
+        float sr = Vector3.Dot(f, right), su = Vector3.Dot(f, upv);
+        f += right * (MathF.Floor(sr / texel) * texel - sr) + upv * (MathF.Floor(su / texel) * texel - su);
+        var lightCam = new Camera3D { Position = f + SunDir * 3500, Target = f, Up = upv, FovY = ShadowExtent, Projection = CameraProjection.Orthographic };
+
+        Raylib.BeginTextureMode(shadowRT);
+        Raylib.ClearBackground(Color.White);
+        Rlgl.SetClipPlanes(50.0, 7500.0);
+        Raylib.BeginMode3D(lightCam);
+        var lightVP = Raymath.MatrixMultiply(Rlgl.GetMatrixModelview(), Rlgl.GetMatrixProjection());
+        Rlgl.SetCullFace(0); // cull front faces: draw back faces into the map
+        for (int k = 0; k < opaque.Count; k++)
+        {
+            if (k == (int)MeshKind.Terrain || k == (int)MeshKind.Ocean) continue;
+            var b = opaque[k];
+            if (b.N == 0) continue;
+            Raylib.DrawMeshInstanced(meshes[k], shadowMat, b.M, b.N);
+            DrawCalls++;
+        }
+        foreach (var s in skinned) Raylib.DrawMeshInstanced(s.mesh, shadowMat, new[] { s.m }, 1);
+        Rlgl.SetCullFace(1);
+        Raylib.EndMode3D();
+        Raylib.EndTextureMode();
+        Raylib.SetShaderValueMatrix(world, uLightVP, lightVP);
+        Raylib.SetShaderValue(world, uShadowTexel, 1f / shadowSize, ShaderUniformDataType.Float);
+    }
+
     public static void RenderScene(Camera3D cam, float time, Action drawTransparent)
     {
         EnsureTargets();
         DrawCalls = 0;
+        RenderShadows();
+        Raylib.SetShaderValue(world, uShadowOn, shadowSize > 0 ? 1f : 0f, ShaderUniformDataType.Float);
+
+        lastCam = cam;
         Raylib.BeginTextureMode(sceneRT);
-        Raylib.ClearBackground(new Color(20, 12, 16, 255));
-        Rlgl.SetClipPlanes(1.0, 9000.0);
+        Raylib.ClearBackground(new Color(20, 22, 34, 255));
+        Rlgl.SetClipPlanes(1.5, 16000.0);
         Raylib.BeginMode3D(cam);
 
-        // uniforms
         var vp = cam.Position;
         Raylib.SetShaderValue(world, uViewPos, vp, ShaderUniformDataType.Vec3);
         Raylib.SetShaderValue(world, uSunDir, SunDir, ShaderUniformDataType.Vec3);
@@ -199,7 +365,6 @@ public static unsafe class Renderer
         Raylib.SetShaderValue(world, uVein, VeinCol, ShaderUniformDataType.Vec3);
         Raylib.SetShaderValue(world, uFlash, Flash, ShaderUniformDataType.Float);
 
-        // choose the most relevant lights
         for (int i = 0; i < lights.Count; i++)
         {
             var l = lights[i];
@@ -208,7 +373,7 @@ public static unsafe class Renderer
             lights[i] = l;
         }
         lights.Sort((a, b) => a.Score.CompareTo(b.Score));
-        int lc = Math.Min(24, lights.Count);
+        int lc = Math.Min(Math.Min(24, MaxLights), lights.Count);
         for (int i = 0; i < 24; i++)
         {
             if (i < lc) { lPos[i] = new Vector4(lights[i].P, lights[i].R); lCol[i] = new Vector4(lights[i].C, 1); }
@@ -222,21 +387,24 @@ public static unsafe class Renderer
         // sky dome around the camera
         Rlgl.DisableBackfaceCulling();
         Rlgl.DisableDepthMask();
-        var sky = new Matrix4x4[] { Pack(MX.Box(vp, new Vector3(8000)), Vector3.One, Shaders.Sky, 0, 0) };
+        var sky = new Matrix4x4[] { Pack(MX.Box(vp, new Vector3(14000)), Vector3.One, Shaders.Sky, 0, 0) };
         Raylib.DrawMeshInstanced(meshes[(int)MeshKind.SphereHi], worldMat, sky, 1);
         Rlgl.EnableDepthMask();
         Rlgl.EnableBackfaceCulling();
 
-        for (int k = 0; k < opaque.Length; k++)
+        for (int k = 0; k < opaque.Count; k++)
         {
             var b = opaque[k];
             if (b.N == 0) continue;
-            if (k == (int)MeshKind.Ocean || k == (int)MeshKind.Terrain) Rlgl.DisableBackfaceCulling();
+            bool twoSided = k == (int)MeshKind.Ocean || k == (int)MeshKind.Terrain;
+            if (twoSided) Rlgl.DisableBackfaceCulling();
             Raylib.DrawMeshInstanced(meshes[k], worldMat, b.M, b.N);
-            if (k == (int)MeshKind.Ocean || k == (int)MeshKind.Terrain) Rlgl.EnableBackfaceCulling();
+            if (twoSided) Rlgl.EnableBackfaceCulling();
             DrawCalls++;
             b.N = 0;
         }
+        foreach (var s in skinned) { Raylib.DrawMeshInstanced(s.mesh, worldMat, new[] { s.m }, 1); DrawCalls++; }
+        skinned.Clear();
 
         drawTransparent?.Invoke();
 
@@ -244,7 +412,7 @@ public static unsafe class Renderer
         Raylib.BeginBlendMode(BlendMode.Additive);
         Rlgl.DisableDepthMask();
         Rlgl.DisableBackfaceCulling();
-        for (int k = 0; k < additive.Length; k++)
+        for (int k = 0; k < additive.Count; k++)
         {
             var b = additive[k];
             if (b.N == 0) continue;
@@ -260,28 +428,27 @@ public static unsafe class Renderer
         Raylib.EndTextureMode();
     }
 
-    /// <summary>Discards queued geometry without drawing (used when the world is not shown).</summary>
     public static void DiscardQueued()
     {
         foreach (var b in opaque) b.N = 0;
         foreach (var b in additive) b.N = 0;
+        skinned.Clear();
         lights.Clear();
     }
 
     static void Blit(RenderTexture2D src, int sw, int sh, int dw, int dh)
-    {
-        Raylib.DrawTexturePro(src.Texture, new Rectangle(0, 0, sw, -sh), new Rectangle(0, 0, dw, dh), Vector2.Zero, 0, Color.White);
-    }
+        => Raylib.DrawTexturePro(src.Texture, new Rectangle(0, 0, sw, -sh), new Rectangle(0, 0, dw, dh), Vector2.Zero, 0, Color.White);
 
     public static void PostProcessToScreen(float time)
     {
-        int qw = rtW / 4, qh = rtH / 4;
+        int qw = rtW / 4, qh = rtH / 4, hw = rtW / 2, hh = rtH / 2;
+        // ---- bloom (HDR bright pass + separable blur) ----
         if (BloomOn)
         {
             Raylib.BeginTextureMode(bloomA);
             Raylib.ClearBackground(Color.Black);
             Raylib.BeginShaderMode(bright);
-            Raylib.SetShaderValue(bright, uThreshold, 0.62f, ShaderUniformDataType.Float);
+            Raylib.SetShaderValue(bright, uThreshold, hdr ? 0.95f : 0.6f, ShaderUniformDataType.Float);
             Blit(sceneRT, rtW, rtH, qw, qh);
             Raylib.EndShaderMode();
             Raylib.EndTextureMode();
@@ -302,16 +469,70 @@ public static unsafe class Renderer
                 Raylib.EndTextureMode();
             }
         }
-        else
+        else { Raylib.BeginTextureMode(bloomA); Raylib.ClearBackground(Color.Black); Raylib.EndTextureMode(); }
+
+        // ---- ambient occlusion (half resolution, depth based) ----
+        bool ao = SSAOOn && sceneRT.Depth.Id != 0;
+        if (ao)
         {
-            Raylib.BeginTextureMode(bloomA); Raylib.ClearBackground(Color.Black); Raylib.EndTextureMode();
+            float tanHalf = MathF.Tan(lastCam.FovY * MathF.PI / 360f);
+            Raylib.BeginTextureMode(aoA);
+            Raylib.BeginShaderMode(ssaoSh);
+            Raylib.SetShaderValueTexture(ssaoSh, uSsDepth, sceneRT.Depth);
+            Raylib.SetShaderValue(ssaoSh, uSsProj, new Vector2(tanHalf * rtW / rtH, tanHalf), ShaderUniformDataType.Vec2);
+            Raylib.SetShaderValue(ssaoSh, uSsNear, 1.5f, ShaderUniformDataType.Float);
+            Raylib.SetShaderValue(ssaoSh, uSsFar, 16000f, ShaderUniformDataType.Float);
+            Raylib.SetShaderValue(ssaoSh, uSsTexel, new Vector2(1f / hw, 1f / hh), ShaderUniformDataType.Vec2);
+            Raylib.SetShaderValue(ssaoSh, uSsRadius, 7f, ShaderUniformDataType.Float);
+            Raylib.SetShaderValue(ssaoSh, uSsSamples, SSAOSamples, ShaderUniformDataType.Int);
+            Blit(sceneRT, rtW, rtH, hw, hh);
+            Raylib.EndShaderMode();
+            Raylib.EndTextureMode();
+            Raylib.BeginTextureMode(aoB);
+            Raylib.BeginShaderMode(aoBlurSh);
+            Raylib.SetShaderValue(aoBlurSh, uAbTexel, new Vector2(1f / hw, 1f / hh), ShaderUniformDataType.Vec2);
+            Blit(aoA, hw, hh, hw, hh);
+            Raylib.EndShaderMode();
+            Raylib.EndTextureMode();
+        }
+
+        // ---- volumetric sun shafts ----
+        float raysVis = 0;
+        if (GodRaysOn && sceneRT.Depth.Id != 0)
+        {
+            var fwd = Vector3.Normalize(lastCam.Target - lastCam.Position);
+            float facing = Vector3.Dot(fwd, SunDir);
+            if (facing > 0.05f)
+            {
+                var sp = Raylib.GetWorldToScreenEx(lastCam.Position + SunDir * 8000f, lastCam, rtW, rtH);
+                var uv = new Vector2(sp.X / rtW, 1f - sp.Y / rtH);
+                float edge = MathF.Max(MathF.Abs(uv.X - 0.5f), MathF.Abs(uv.Y - 0.5f));
+                raysVis = MX.Sat((facing - 0.05f) * 3f) * MX.Sat(1.6f - edge * 1.6f);
+                if (raysVis > 0.01f)
+                {
+                    Raylib.BeginTextureMode(raysRT);
+                    Raylib.ClearBackground(Color.Black);
+                    Raylib.BeginShaderMode(raysSh);
+                    Raylib.SetShaderValueTexture(raysSh, uRyDepth, sceneRT.Depth);
+                    Raylib.SetShaderValue(raysSh, uRySun, uv, ShaderUniformDataType.Vec2);
+                    Raylib.SetShaderValue(raysSh, uRyTint, SunCol, ShaderUniformDataType.Vec3);
+                    Raylib.SetShaderValue(raysSh, uRyVis, raysVis, ShaderUniformDataType.Float);
+                    Blit(sceneRT, rtW, rtH, hw, hh);
+                    Raylib.EndShaderMode();
+                    Raylib.EndTextureMode();
+                }
+            }
         }
 
         Raylib.BeginShaderMode(composite);
         Raylib.SetShaderValueTexture(composite, uBloomTex, bloomA.Texture);
+        Raylib.SetShaderValueTexture(composite, uAoTex, aoB.Texture);
+        Raylib.SetShaderValueTexture(composite, uRaysTex, raysRT.Texture);
+        Raylib.SetShaderValue(composite, uAoAmt, ao ? 1f : 0f, ShaderUniformDataType.Float);
+        Raylib.SetShaderValue(composite, uRaysAmt, raysVis > 0.01f ? 1f : 0f, ShaderUniformDataType.Float);
         Raylib.SetShaderValue(composite, uBloomAmt, BloomOn ? BloomAmt : 0f, ShaderUniformDataType.Float);
         Raylib.SetShaderValue(composite, uAberr, Aberration, ShaderUniformDataType.Float);
-        Raylib.SetShaderValue(composite, uVig, 0.55f, ShaderUniformDataType.Float);
+        Raylib.SetShaderValue(composite, uVig, 0.5f, ShaderUniformDataType.Float);
         Raylib.SetShaderValue(composite, uDamage, Damage, ShaderUniformDataType.Float);
         Raylib.SetShaderValue(composite, uLetter, Letterbox, ShaderUniformDataType.Float);
         Raylib.SetShaderValue(composite, uCTime, time, ShaderUniformDataType.Float);
@@ -323,7 +544,7 @@ public static unsafe class Renderer
         Raylib.EndShaderMode();
     }
 
-    // ---------- immediate-mode helpers for particles and decals ----------
+    // ---------- immediate-mode helpers ----------
     public static void GroundDecal(Texture2D tex, Vector3 c, float size, Color col)
     {
         Rlgl.SetTexture(tex.Id);
@@ -338,7 +559,6 @@ public static unsafe class Renderer
         Rlgl.SetTexture(0);
     }
 
-    /// <summary>Open cylinder wall, radius 0.5, from y=0 to y=1 (used for shockwaves).</summary>
     static Mesh GenTube(int seg)
     {
         var v = new List<float>(); var n = new List<float>(); var uv = new List<float>(); var idx = new List<ushort>();
@@ -357,7 +577,7 @@ public static unsafe class Renderer
         return BuildMesh(v.ToArray(), n.ToArray(), uv.ToArray(), idx.ToArray());
     }
 
-    public static unsafe Mesh BuildMesh(float[] verts, float[] normals, float[] uvs, ushort[] indices)
+    public static Mesh BuildMesh(float[] verts, float[] normals, float[] uvs, ushort[] indices, byte[] colors = null, bool dynamic = false)
     {
         var m = new Mesh();
         m.VertexCount = verts.Length / 3;
@@ -370,7 +590,18 @@ public static unsafe class Renderer
         for (int i = 0; i < normals.Length; i++) m.Normals[i] = normals[i];
         for (int i = 0; i < uvs.Length; i++) m.TexCoords[i] = uvs[i];
         for (int i = 0; i < indices.Length; i++) m.Indices[i] = indices[i];
-        Raylib.UploadMesh(ref m, false);
+        if (colors != null)
+        {
+            m.Colors = (byte*)Raylib.MemAlloc((uint)colors.Length);
+            for (int i = 0; i < colors.Length; i++) m.Colors[i] = colors[i];
+        }
+        Raylib.UploadMesh(ref m, dynamic);
         return m;
+    }
+
+    public static void UpdateVertices(Mesh m, float[] pos, float[] nrm)
+    {
+        fixed (float* p = pos) Raylib.UpdateMeshBuffer(m, Mesh.VboIdIndexVertices, p, pos.Length * 4, 0);
+        fixed (float* n = nrm) Raylib.UpdateMeshBuffer(m, Mesh.VboIdIndexNormals, n, nrm.Length * 4, 0);
     }
 }

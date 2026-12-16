@@ -46,10 +46,10 @@ public class GameSession
         World.Generate(attract ? 7 : Environment.TickCount);
         Effects.Clear(); Debris.Clear();
         var st = Progression.Compute(save, titanId, form);
-        Player = new PlayerTitan(st, new Vector3(-420, 0, 120)) { Yaw = MathF.PI * 0.5f };
+        Player = new PlayerTitan(st, new Vector3(World.LineX(1), 0, World.LineX(10))) { Yaw = MathF.PI * 0.5f };
         if (attract)
         {
-            Player.Pos = new Vector3(-748, 0, 40);
+            Player.Pos = new Vector3(-1548, 0, -640);
             Player.Pos.Y = World.Height(Player.Pos.X, Player.Pos.Z);
             Player.Yaw = -MathF.PI * 0.5f;
             World.ClearAround(Player.Pos, 140);
@@ -149,7 +149,7 @@ public class GameSession
     {
         BossesKilled++;
         OnScore(e.BodyCenter, e.Def.Points, $"{e.Def.Name} DEFEATED", true);
-        Effects.Explosion(e.BodyCenter, 30 * e.S);
+        for (int i = 0; i < 4; i++) Effects.Explosion(e.BodyCenter + MX.RUnit() * 15 * e.S + Vector3.UnitY * 10 * e.S, 12 * e.S);
         Effects.AddRing(e.Pos + Vector3.UnitY * 2, 200, 1.4f, e.Def.Crystal);
         Sfx.Play(Snd.BigExplosion, 1f, 0.8f);
         CameraRig.Shake(1.4f);
@@ -305,12 +305,12 @@ public class GameSession
     void SpawnBoss(EnemyDef def, bool fromOcean, float hpMul)
     {
         Vector3 pos;
-        if (fromOcean) pos = new Vector3(-900, 0, MX.Clamp(Player.Pos.Z + MX.R(-200, 200), -600, 600));
+        if (fromOcean) pos = new Vector3(-1880, 0, MX.Clamp(Player.Pos.Z + MX.R(-250, 250), -1200, 1200));
         else
         {
             var away = MX.Flat(-Player.Pos); if (away.LengthSquared() < 1) away = Vector3.UnitX;
             away = Vector3.Normalize(away);
-            pos = Player.Pos + away * 420; pos.X = MX.Clamp(pos.X, -650, 650); pos.Z = MX.Clamp(pos.Z, -650, 650);
+            pos = Player.Pos + away * 480; pos.X = MX.Clamp(pos.X, -1350, 1350); pos.Z = MX.Clamp(pos.Z, -1350, 1350);
         }
         var d = new EnemyDef
         {
@@ -342,9 +342,9 @@ public class GameSession
             tankTimer = MX.R(4, 8) / heat;
             for (int tries = 0; tries < 8; tries++)
             {
-                var p = new Vector3(-700 + MX.RI(0, 11) * 140, 0, -700 + MX.RI(0, 11) * 140);
+                var p = new Vector3(World.LineX(MX.RI(0, World.Lines)), 0, World.LineX(MX.RI(0, World.Lines)));
                 float d = MX.FlatDist(p, Player.Pos);
-                if (d > 300 && d < 750) { Units.Add(new Tank(p)); break; }
+                if (d > 300 && d < 900) { Units.Add(new Tank(p)); break; }
             }
         }
         if (heliTimer <= 0 && helis < maxHelis)
@@ -358,7 +358,7 @@ public class GameSession
         {
             jetTimer = MX.R(28, 40) - heat * 3;
             float a = MX.R(0, 6.28f);
-            var from = Player.Pos + new Vector3(MathF.Cos(a), 0, MathF.Sin(a)) * 1800 + Vector3.UnitY * 160;
+            var from = Player.Pos + new Vector3(MathF.Cos(a), 0, MathF.Sin(a)) * 2600 + Vector3.UnitY * 220;
             Units.Add(new Jet(from, Player.Pos));
             Units.Add(new Jet(from + MX.Right(MX.YawOf(Player.Pos - from)) * 40, Player.Pos + MX.Right(MX.YawOf(Player.Pos - from)) * 40));
             Notify("AIRSTRIKE INCOMING");
@@ -382,8 +382,9 @@ public class GameSession
         Renderer.RenderScene(cam, Time, () =>
         {
             World.DrawDecals();
+            Effects.DrawMolten();
             var pg = Player.Pos with { Y = World.Height(Player.Pos.X, Player.Pos.Z) + 0.5f };
-            Renderer.GroundDecal(Renderer.ShadowTex, pg, 70 * Player.S, new Color(0, 0, 0, 255));
+            Renderer.GroundDecal(Renderer.ShadowTex, pg, 46 * Player.S, new Color(0, 0, 0, 140));
             foreach (var e in Enemies)
                 Renderer.GroundDecal(Renderer.ShadowTex, e.Pos with { Y = World.Height(e.Pos.X, e.Pos.Z) + 0.5f }, 90 * e.S, new Color(0, 0, 0, 255));
             Effects.Draw(cam);

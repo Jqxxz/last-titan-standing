@@ -167,7 +167,7 @@ public static class Hud
             string[] lines = { "WASD  move     MOUSE  look     SHIFT  sprint     SPACE  jump",
                                "LMB  claw combo     HOLD RMB  atomic breath     Q  tail whip     F  stomp",
                                "E  special ability     R  roar     ESC  pause" };
-            float hy = H * 0.62f;
+            float hy = H * 0.17f;
             Raylib.DrawRectangle((int)(W / 2f - 520 * u), (int)(hy - 14 * u), (int)(1040 * u), (int)(118 * u), new Color(0, 0, 0, (int)(150 * a)));
             for (int i = 0; i < lines.Length; i++) Ui.Txt(lines[i], W / 2f, hy + i * 32 * u, 22 * u, Ui.A(i == 1 ? Ui.Cyan : Ui.Text, a), 1);
         }

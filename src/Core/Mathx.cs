@@ -44,6 +44,36 @@ public static class MX
         return Quaternion.CreateFromAxisAngle(axis, MathF.Acos(d));
     }
 
+    /// <summary>Shortest rotation taking direction a to direction b.</summary>
+    public static Quaternion FromTo(Vector3 a, Vector3 b)
+    {
+        a = Vector3.Normalize(a); b = Vector3.Normalize(b);
+        float d = Vector3.Dot(a, b);
+        if (d > 0.99999f) return Quaternion.Identity;
+        if (d < -0.99999f)
+        {
+            var ax = Vector3.Cross(Vector3.UnitX, a);
+            if (ax.LengthSquared() < 1e-6f) ax = Vector3.Cross(Vector3.UnitY, a);
+            return Quaternion.CreateFromAxisAngle(Vector3.Normalize(ax), PI);
+        }
+        var c = Vector3.Cross(a, b);
+        return Quaternion.Normalize(new Quaternion(c, 1 + d));
+    }
+
+    /// <summary>Orientation whose +Y is 'up' and +Z lies along 'dir'.</summary>
+    public static Quaternion Basis(Vector3 up, Vector3 dir)
+    {
+        var y = Vector3.Normalize(up);
+        var z = dir - y * Vector3.Dot(dir, y);
+        z = z.LengthSquared() < 1e-6f ? Vector3.Normalize(Vector3.Cross(y, Vector3.UnitX)) : Vector3.Normalize(z);
+        var x = Vector3.Cross(y, z);
+        return Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(new Matrix4x4(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1)));
+    }
+
+    public static Quaternion RotX(float a) => Quaternion.CreateFromAxisAngle(Vector3.UnitX, a);
+    public static Quaternion RotZ(float a) => Quaternion.CreateFromAxisAngle(Vector3.UnitZ, a);
+    public static Quaternion RotY(float a) => Quaternion.CreateFromAxisAngle(Vector3.UnitY, a);
+
     public static Matrix4x4 Compose(Vector3 pos, Quaternion q, Vector3 s)
     {
         var x = Vector3.Transform(Vector3.UnitX, q) * s.X;

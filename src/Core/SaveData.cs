@@ -14,7 +14,30 @@ public class Settings
     public bool Bloom { get; set; } = true;
     public float CameraShake { get; set; } = 1.0f;
     public bool ShowFps { get; set; } = false;
-    public int Quality { get; set; } = 2; // 0 low, 1 medium, 2 high
+    public int Quality { get; set; } = 2;        // effects density: 0 low, 1 medium, 2 high
+    public int Shadows { get; set; } = 3;        // 0 off, 1 low (1024), 2 medium (2048), 3 high (4096)
+    public int Preset { get; set; } = 3;         // 0 potato .. 4 ultra, -1 custom
+    public float RenderScale { get; set; } = 1f; // 0.5 .. 1.5 of the window resolution
+    public bool SSAO { get; set; } = true;
+    public bool GodRays { get; set; } = true;
+    public float DrawDistance { get; set; } = 1f;
+    public int FpsCap { get; set; } = 0;         // 0 = monitor refresh rate
+
+    public static readonly string[] PresetNames = { "POTATO", "LOW", "MEDIUM", "HIGH", "ULTRA" };
+
+    /// <summary>Applies a graphics preset. Potato is meant for very old laptops and integrated graphics.</summary>
+    public void ApplyPreset(int p)
+    {
+        Preset = p;
+        switch (p)
+        {
+            case 0: RenderScale = 0.5f; Shadows = 0; SSAO = false; GodRays = false; Bloom = false; Quality = 0; DrawDistance = 0.45f; break;
+            case 1: RenderScale = 0.7f; Shadows = 1; SSAO = false; GodRays = false; Bloom = true; Quality = 0; DrawDistance = 0.6f; break;
+            case 2: RenderScale = 0.85f; Shadows = 2; SSAO = true; GodRays = true; Bloom = true; Quality = 1; DrawDistance = 0.8f; break;
+            case 3: RenderScale = 1f; Shadows = 3; SSAO = true; GodRays = true; Bloom = true; Quality = 2; DrawDistance = 1f; break;
+            default: RenderScale = 1.25f; Shadows = 3; SSAO = true; GodRays = true; Bloom = true; Quality = 2; DrawDistance = 1.3f; break;
+        }
+    }
 }
 
 public class SaveData

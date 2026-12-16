@@ -129,14 +129,14 @@ public class Tank : Unit
     public override float HitRadius => 6;
     public override int Points => 150;
     public override string Label => "TANK DESTROYED";
-    float turretYaw, fireCd = MX.R(2, 4);
+    float turretYaw, fireCd = MX.R(2, 4), flash;
     Vector3 target;
     bool moving;
     static readonly Vector3 TankCol = new(0.26f, 0.3f, 0.18f);
 
     public Tank(Vector3 p) { Pos = p; target = p; Yaw = MX.R(0, 6.28f); turretYaw = Yaw; }
 
-    static float Snap(float v) => MX.Clamp(MathF.Round((v + 700) / 140f) * 140f - 700, -700, 700);
+    static float Snap(float v) => MX.Clamp(MathF.Round((v + World.CityHalf) / World.Pitch) * World.Pitch - World.CityHalf, -World.CityHalf, World.CityHalf);
 
     public override void Update(float dt, GameSession g)
     {
@@ -149,7 +149,7 @@ public class Tank : Unit
         {
             if (dist > 280 || dist < 110)
             {
-                var opts = new[] { new Vector3(140, 0, 0), new Vector3(-140, 0, 0), new Vector3(0, 0, 140), new Vector3(0, 0, -140) };
+                var opts = new[] { new Vector3(World.Pitch, 0, 0), new Vector3(-World.Pitch, 0, 0), new Vector3(0, 0, World.Pitch), new Vector3(0, 0, -World.Pitch) };
                 Vector3 best = Pos; float bestScore = float.MaxValue;
                 foreach (var o in opts)
                 {
@@ -174,6 +174,7 @@ public class Tank : Unit
             }
         }
         Pos.Y = World.Height(Pos.X, Pos.Z);
+        flash = MathF.Max(0, flash - dt * 8);
         var aim = p.Center - (Pos + Vector3.UnitY * 3);
         turretYaw = MX.DampAngle(turretYaw, MX.YawOf(aim), 2.5f, dt);
         fireCd -= dt;
@@ -185,6 +186,7 @@ public class Tank : Unit
             var v = Vector3.Normalize(tgt - muzzle) * 280;
             g.SpawnProjectile(new Projectile { Pos = muzzle, Vel = v, Kind = ProjKind.Shell, Damage = 5 + g.Heat, Radius = 6, Gravity = 2 });
             Effects.GlowPuff(muzzle, Vector3.Zero, 5, new Color(255, 200, 100, 255), 0.12f);
+            flash = 1;
             Effects.Trail(muzzle, 3, new Color(150, 150, 150, 160), 1);
             Renderer.AddLight(muzzle, 25, new Vector3(2f, 1.3f, 0.5f));
             Sfx.Play(Snd.TankFire, 0.6f, MX.R(0.9f, 1.15f), muzzle, 0.06f);
@@ -194,13 +196,9 @@ public class Tank : Unit
     public override void Submit(float time)
     {
         var q = MX.YawQ(Yaw);
-        Renderer.Part(MeshKind.Cube, Pos + Vector3.UnitY * 1.4f, q, new Vector3(4.2f, 1.6f, 7.5f), TankCol, Shaders.Metal);
-        Renderer.Part(MeshKind.Cube, Pos + Vector3.UnitY * 0.8f + MX.Right(Yaw) * 2.2f, q, new Vector3(1.2f, 1.6f, 8f), new Vector3(0.1f), Shaders.Metal);
-        Renderer.Part(MeshKind.Cube, Pos + Vector3.UnitY * 0.8f - MX.Right(Yaw) * 2.2f, q, new Vector3(1.2f, 1.6f, 8f), new Vector3(0.1f), Shaders.Metal);
-        var tq = MX.YawQ(turretYaw);
-        var tp = Pos + Vector3.UnitY * 2.9f;
-        Renderer.Part(MeshKind.Cube, tp, tq, new Vector3(3f, 1.3f, 3.6f), TankCol * 0.9f, Shaders.Metal);
-        Renderer.Limb(MeshKind.Cyl, tp + MX.Fwd(turretYaw) * 1.5f, tp + MX.Fwd(turretYaw) * 7f + Vector3.UnitY * 0.6f, 0.3f, new Vector3(0.15f), Shaders.Metal);
+        Renderer.Add(Meshes.TankHull, MX.Compose(Pos, q, Vector3.One), TankCol, Shaders.Metal);
+        Renderer.Add(Meshes.TankTurret, MX.Compose(Pos + Vector3.UnitY * 1.85f + MX.Fwd(Yaw) * -0.3f, MX.YawQ(turretYaw), Vector3.One), TankCol * 0.92f, Shaders.Metal);
+        if (flash > 0) { var mz = Pos + Vector3.UnitY * 2.5f + MX.Fwd(turretYaw) * 6.8f; Renderer.AddGlow(MeshKind.Sphere, MX.Box(mz, new Vector3(3.5f * flash)), new Vector3(1f, 0.75f, 0.35f), 2f); }
     }
 
     public override void Kill(GameSession g)
@@ -216,7 +214,7 @@ public class Heli : Unit
     public override float HitRadius => 9;
     public override int Points => 250;
     public override string Label => "HELICOPTER DOWN";
-    float orbitA, orbitR, alt, fireCd = MX.R(3, 5), rotor, fall, spin;
+    float orbitA, orbitR, alt, fireCd = MX.R(3, 5), rotor, fall, spin, tilt, bank;
     Vector3 vel;
     static readonly Vector3 Col = new(0.22f, 0.25f, 0.2f);
 
@@ -250,6 +248,8 @@ public class Heli : Unit
         vel = MX.Damp(vel, (want - Pos) * 0.5f, 1.5f, dt);
         if (vel.Length() > 45) vel = Vector3.Normalize(vel) * 45;
         Pos += vel * dt;
+        tilt = MX.Damp(tilt, MX.Clamp(Vector3.Dot(vel, MX.Fwd(Yaw)) * 0.008f, -0.25f, 0.25f), 3, dt);
+        bank = MX.Damp(bank, MX.Clamp(-Vector3.Dot(vel, MX.Right(Yaw)) * 0.01f, -0.35f, 0.35f), 3, dt);
         Yaw = MX.DampAngle(Yaw, MX.YawOf(MX.Flat(p.Pos - Pos)), 2, dt);
         Sfx.Loop(Snd.Heli, g.HeliSlot(this), MX.FlatDist(Pos, Sfx.Listener) < 500, MathF.Min(0.5f, 120f / (MX.FlatDist(Pos, Sfx.Listener) + 60)), 1f);
         fireCd -= dt;
@@ -275,17 +275,22 @@ public class Heli : Unit
 
     public override void Submit(float time)
     {
-        var q = MX.YawQ(Yaw) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.12f);
-        Renderer.Part(MeshKind.Sphere, Pos, q, new Vector3(3.6f, 3.4f, 8.5f), Col, Shaders.Metal);
-        var back = -MX.Fwd(Yaw);
-        Renderer.Limb(MeshKind.Cyl, Pos + back * 2, Pos + back * 11 + Vector3.UnitY * 1.2f, 0.6f, Col, Shaders.Metal);
-        Renderer.Part(MeshKind.Cube, Pos + back * 11 + Vector3.UnitY * 2, MX.YawQ(Yaw), new Vector3(0.3f, 3f, 1.6f), Col, Shaders.Metal);
-        Renderer.Part(MeshKind.Cube, Pos + Vector3.UnitY * 2.4f, MX.YawQ(rotor), new Vector3(0.6f, 0.15f, 18f), new Vector3(0.1f));
-        Renderer.Part(MeshKind.Cube, Pos + Vector3.UnitY * 2.4f, MX.YawQ(rotor + MathF.PI / 2), new Vector3(0.6f, 0.15f, 18f), new Vector3(0.1f));
-        Renderer.Part(MeshKind.Sphere, Pos + MX.Fwd(Yaw) * 3 + Vector3.UnitY * 0.6f, q, new Vector3(2.6f, 1.6f, 2.6f), new Vector3(0.1f, 0.15f, 0.2f), Shaders.Metal);
-        if (MathF.Sin(time * 8) > 0.6f) Renderer.Part(MeshKind.Sphere, Pos - Vector3.UnitY * 1.8f, Quaternion.Identity, new Vector3(0.8f), new Vector3(1, 0.1f, 0.1f), Shaders.Emissive, 3);
-        Renderer.Part(MeshKind.Sphere, Pos + MX.Fwd(Yaw) * 4.2f - Vector3.UnitY * 1.2f, Quaternion.Identity, new Vector3(0.9f), new Vector3(1, 1, 0.9f), Shaders.Emissive, 2.5f);
-        if (!Dead) Renderer.AddLight(Pos + MX.Fwd(Yaw) * 30 - Vector3.UnitY * 30, 70, new Vector3(0.9f, 0.9f, 0.8f) * 1.2f);
+        var q = MX.YawQ(Yaw) * MX.RotX(0.14f + tilt) * MX.RotZ(bank);
+        Renderer.Add(Meshes.Heli, MX.Compose(Pos, q, Vector3.One), Col, Shaders.Metal);
+        var up = Vector3.Transform(Vector3.UnitY, q);
+        var hub = Pos + up * 2.7f + Vector3.Transform(new Vector3(0, 0, 0.3f), q);
+        for (int i = 0; i < 4; i++)
+            Renderer.Part(MeshKind.Cube, hub, q * MX.RotY(rotor + i * MathF.PI / 2), new Vector3(0.5f, 0.08f, 17f), new Vector3(0.08f));
+        var tr = Pos + Vector3.Transform(new Vector3(0.3f, 1.9f, -10.4f), q);
+        Renderer.Part(MeshKind.Cube, tr, q * MX.RotX(rotor * 1.7f), new Vector3(0.08f, 3.2f, 0.3f), new Vector3(0.08f));
+        if (MathF.Sin(time * 8) > 0.6f) Renderer.Part(MeshKind.Sphere, Pos - up * 1.6f, Quaternion.Identity, new Vector3(0.7f), new Vector3(1, 0.1f, 0.1f), Shaders.Emissive, 3);
+        Renderer.Part(MeshKind.Sphere, Pos + Vector3.Transform(new Vector3(0, -1.1f, 3.6f), q), Quaternion.Identity, new Vector3(0.8f), new Vector3(1, 1, 0.9f), Shaders.Emissive, 2.5f);
+        if (!Dead)
+        {
+            var beamEnd = Pos + MX.Fwd(Yaw) * 40 - Vector3.UnitY * 45;
+            Renderer.AddLight(beamEnd, 70, new Vector3(0.9f, 0.9f, 0.8f) * 1.2f);
+            Renderer.GlowLimb(MeshKind.Cone, beamEnd, Pos + Vector3.Transform(new Vector3(0, -1.1f, 3.6f), q), 9f, new Vector3(0.7f, 0.75f, 0.8f), 0.05f);
+        }
     }
 }
 
@@ -296,7 +301,8 @@ public class Jet : Unit
     public override string Label => "JET SHOT DOWN";
     Vector3 vel;
     bool fired, soundPlayed;
-    float life = 20;
+    float bankJ;
+    float life = 26;
     static readonly Vector3 Col = new(0.4f, 0.42f, 0.45f);
 
     public Jet(Vector3 p, Vector3 target)
@@ -319,7 +325,7 @@ public class Jet : Unit
         }
         var p = g.Player;
         Pos += vel * dt;
-        float want = MathF.Max(World.Height(Pos.X, Pos.Z), 0) + 150;
+        float want = MathF.Max(World.Height(Pos.X, Pos.Z), 0) + 240;
         Pos.Y = MX.Damp(Pos.Y, want, 1, dt);
         if (MX.Chance(dt * 40)) Effects.Trail(Pos - Vector3.Normalize(vel) * 8, 1.6f, new Color(220, 220, 230, 90), 2.5f);
         float dist = MX.FlatDist(p.Pos, Pos);
@@ -336,7 +342,7 @@ public class Jet : Unit
             }
             Sfx.Play(Snd.Missile, 1f, 0.8f, Pos);
         }
-        if (life <= 0 || MathF.Abs(Pos.X) > 2600 || MathF.Abs(Pos.Z) > 2600) Removed = true;
+        if (life <= 0 || MathF.Abs(Pos.X) > 4200 || MathF.Abs(Pos.Z) > 4200) Removed = true;
     }
 
     public override void Kill(GameSession g)
@@ -350,13 +356,14 @@ public class Jet : Unit
     public override void Submit(float time)
     {
         var d = Vector3.Normalize(vel);
-        var q = MX.FromToY(d);
-        var yq = MX.YawQ(Yaw);
-        Renderer.Add(MeshKind.Cyl, MX.Compose(Pos - d * 7, q, new Vector3(2.2f, 14, 2.2f)), Col, Shaders.Metal);
-        Renderer.Add(MeshKind.Cone, MX.Compose(Pos + d * 7, q, new Vector3(2.2f, 4, 2.2f)), Col, Shaders.Metal);
-        Renderer.Part(MeshKind.Cube, Pos - d * 1, yq, new Vector3(16, 0.4f, 5), Col * 0.9f, Shaders.Metal);
-        Renderer.Part(MeshKind.Cube, Pos - d * 6 + Vector3.UnitY * 1.6f, yq, new Vector3(0.4f, 3.4f, 2.6f), Col * 0.9f, Shaders.Metal);
-        Renderer.Part(MeshKind.Cube, Pos - d * 6.5f, yq, new Vector3(6, 0.3f, 2), Col * 0.9f, Shaders.Metal);
-        if (!Dead) Renderer.AddGlow(MeshKind.Sphere, MX.Compose(Pos - d * 7.5f, q, new Vector3(1.8f, 5, 1.8f)), new Vector3(1f, 0.55f, 0.25f), 1.6f);
+        var q = MX.Basis(Vector3.UnitY + MX.Right(Yaw) * bankJ, d);
+        Renderer.Add(Meshes.Jet, MX.Compose(Pos, q, Vector3.One), Col, Shaders.Metal);
+        if (!Dead)
+            foreach (float x in new[] { -0.6f, 0.6f })
+            {
+                var e = Pos + Vector3.Transform(new Vector3(x, 0, -8.6f), q);
+                Renderer.AddGlow(MeshKind.Cone, MX.Compose(e, MX.FromToY(-d), new Vector3(1.0f, 5.5f + MathF.Sin(time * 40) * 0.8f, 1.0f)), new Vector3(1f, 0.55f, 0.25f), 1.6f);
+                Renderer.AddGlow(MeshKind.Sphere, MX.Box(e, new Vector3(1.6f)), new Vector3(1f, 0.85f, 0.6f), 1.8f);
+            }
     }
 }

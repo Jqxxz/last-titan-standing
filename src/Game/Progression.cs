@@ -55,21 +55,21 @@ public static class Progression
             Id = "kaizer", Name = "KAIZER", Title = "THE ATOMIC KING",
             Description = "Balanced apex predator. Brutal claws, a heavy tail and a devastating blue atomic breath.",
             Hp = 1000, Stamina = 100, Energy = 100, Speed = 25, Melee = 1, Breath = 1, Scale = 1.2f,
-            Skin = new(0.12f, 0.135f, 0.14f), Belly = new(0.24f, 0.23f, 0.21f), Plate = new(0.42f, 0.45f, 0.5f),
+            Skin = new(0.25f, 0.27f, 0.27f), Belly = new(0.4f, 0.38f, 0.34f), Plate = new(0.46f, 0.49f, 0.54f),
             Glow = new(0.3f, 0.68f, 1f), Eye = new(1f, 0.7f, 0.25f), UnlockText = "Available"
         },
         new TitanDef {
             Id = "thornback", Name = "THORNBACK", Title = "THE LIVING FORTRESS",
             Description = "A slow armoured colossus. Massive health and crushing melee, with a toxic green breath.",
             Hp = 1450, Stamina = 90, Energy = 90, Speed = 21.5f, Melee = 1.35f, Breath = 0.9f, Bulk = 1.22f, Scale = 1.25f, PlateSize = 1.35f, TailLen = 0.85f,
-            Skin = new(0.14f, 0.17f, 0.11f), Belly = new(0.3f, 0.29f, 0.2f), Plate = new(0.36f, 0.4f, 0.3f),
+            Skin = new(0.25f, 0.29f, 0.2f), Belly = new(0.42f, 0.4f, 0.3f), Plate = new(0.36f, 0.4f, 0.3f),
             Glow = new(0.45f, 1f, 0.45f), Eye = new(1f, 0.25f, 0.15f), UnlockCost = 20, UnlockText = "20 EP"
         },
         new TitanDef {
             Id = "voltrex", Name = "VOLTREX", Title = "THE STORM SERPENT",
             Description = "Lean and fast with a long whipping tail. Huge stamina and a searing violet breath.",
             Hp = 820, Stamina = 140, Energy = 120, Speed = 31f, Melee = 0.9f, Breath = 1.25f, Bulk = 0.85f, Scale = 1.15f, PlateSize = 0.9f, TailLen = 1.35f,
-            Skin = new(0.11f, 0.11f, 0.19f), Belly = new(0.24f, 0.21f, 0.3f), Plate = new(0.4f, 0.36f, 0.52f),
+            Skin = new(0.22f, 0.22f, 0.32f), Belly = new(0.38f, 0.34f, 0.44f), Plate = new(0.4f, 0.36f, 0.52f),
             Glow = new(0.85f, 0.4f, 1f), Eye = new(0.4f, 1f, 1f), UnlockCost = 35, RequiresBosses = 1, UnlockText = "Defeat a titan + 35 EP"
         },
     };

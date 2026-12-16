@@ -39,7 +39,7 @@ public static class App
         {
             int i = Array.IndexOf(args, "--autotest");
             string dir = i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[i + 1] : Path.Combine(AppContext.BaseDirectory, "autotest");
-            auto = new AutoTest(dir, args.Contains("--bosses"));
+            auto = new AutoTest(dir, args.Contains("--bosses"), args.Contains("--preview"));
             Log.PathOverride = Path.Combine(dir, "log.txt");
         }
         save = SaveData.Load();
@@ -50,6 +50,9 @@ public static class App
             if (ti >= 0 && ti + 1 < args.Length) { save.SelectedTitan = args[ti + 1]; save.TitansUnlocked.Add(args[ti + 1]); }
             if (fi >= 0 && fi + 1 < args.Length && int.TryParse(args[fi + 1], out int fv)) { save.FormUnlocked[save.SelectedTitan] = fv; save.SelectedForm[save.SelectedTitan] = fv; }
             if (args.Contains("--abilities")) { save.Upgrades["pulse"] = 1; save.Upgrades["rage"] = 1; }
+            if (args.Contains("--noshadow")) save.Settings.Shadows = 0;
+            int pi = Array.IndexOf(args, "--preset");
+            if (pi >= 0 && pi + 1 < args.Length && int.TryParse(args[pi + 1], out int pv)) save.Settings.ApplyPreset(pv);
         }
         Raylib.SetTraceLogLevel(TraceLogLevel.Warning);
         Raylib.SetConfigFlags(ConfigFlags.ResizableWindow | ConfigFlags.VSyncHint | ConfigFlags.Msaa4xHint | ConfigFlags.HighDpiWindow);
@@ -58,11 +61,15 @@ public static class App
         Raylib.SetExitKey(KeyboardKey.Null);
         SetIcon();
         Raylib.InitAudioDevice();
-        Raylib.SetTargetFPS(Math.Clamp(Raylib.GetMonitorRefreshRate(Raylib.GetCurrentMonitor()), 60, 240));
 
         Ui.Init();
         DrawLoading("AWAKENING THE TITAN...");
         Renderer.Init();
+        DrawLoading("SCULPTING TITANS (first start takes a moment)...");
+        TitanShapes.BakeProps();
+        Meshes.Init();
+        foreach (var td in Progression.Titans) TitanShapes.Get(td);
+        QuadSpec.Get(EnemyTitan.Skarrgoth); QuadSpec.Get(EnemyTitan.Kronaxis);
         DrawLoading("GENERATING THE CITY...");
         Sfx.Init();
         ApplySettings();
@@ -121,6 +128,17 @@ public static class App
         Sfx.SfxVol = s.SfxVolume; Sfx.MusicVol = s.MusicVolume;
         Renderer.BloomOn = s.Bloom;
         Effects.Quality = s.Quality;
+        Renderer.ShadowQuality = s.Shadows;
+        Renderer.RenderScale = MX.Clamp(s.RenderScale, 0.4f, 1.5f);
+        Renderer.SSAOOn = s.SSAO;
+        Renderer.GodRaysOn = s.GodRays;
+        Renderer.DrawDist = MX.Clamp(s.DrawDistance, 0.3f, 1.5f);
+        bool ultra = s.Preset == 4 || s.RenderScale > 1.1f;
+        Renderer.SSAOSamples = s.Quality == 2 ? (ultra ? 16 : 12) : 8;
+        Renderer.ShadowTaps = s.Shadows switch { 1 => 4, 2 => 8, _ => ultra ? 16 : 12 };
+        Renderer.MaxLights = s.Quality switch { 0 => 8, 1 => 16, _ => 24 };
+        int refresh = Math.Clamp(Raylib.GetMonitorRefreshRate(Raylib.GetCurrentMonitor()), 60, 240);
+        Raylib.SetTargetFPS(s.FpsCap > 0 ? s.FpsCap : refresh);
         bool isFs = Raylib.IsWindowState(ConfigFlags.BorderlessWindowMode);
         if (s.Fullscreen != isFs) Raylib.ToggleBorderlessWindowed();
     }
@@ -223,12 +241,14 @@ public static class App
         var p = menu.Player;
         float h = p.Height;
         // frame the titan on the right side of the screen, slowly drifting
-        float drift = MathF.Sin(t * 0.09f) * 0.35f;
-        var f = MX.Fwd(p.Yaw + drift);
-        var r = MX.Right(p.Yaw + drift);
+        float drift = previewCam ? 0 : MathF.Sin(t * 0.09f) * 0.35f;
+        float baseYaw = previewCam ? -MathF.PI * 0.5f : p.Yaw;
+        var f = MX.Fwd(baseYaw + drift);
+        var r = MX.Right(baseYaw + drift);
         float dist = screen == Screen.Main ? 2.4f : 2.0f;
         var target = p.Pos + Vector3.UnitY * h * 0.55f + r * h * 0.62f;
-        CameraRig.SetStatic(p.Pos + f * h * dist - r * h * 0.55f + Vector3.UnitY * h * (0.32f + 0.05f * MathF.Sin(t * 0.13f)), target, 48);
+        float side = previewCam ? 0.55f : 1.15f;
+        CameraRig.SetStatic(p.Pos + f * h * dist - r * h * side + Vector3.UnitY * h * (0.42f + 0.05f * MathF.Sin(t * 0.13f)), target, 48);
         Renderer.Letterbox = 0; Renderer.Damage = 0; Renderer.Aberration = 0;
         menu.Render();
     }
@@ -253,7 +273,7 @@ public static class App
         Ui.Txt($"EVOLUTION POINTS  {save.EvolutionPoints}", x, by, 24 * u, Ui.Gold);
         Ui.Txt($"BEST  {save.BestScore:N0}     CAREER  {save.CareerScore:N0}     TITANS SLAIN  {save.TitansDefeated}", x, by + 32 * u, 20 * u, Ui.Dim);
         if (lastEp > 0 && screenT < 8) Ui.Txt($"+{lastEp} EP earned last run", x, by - 34 * u, 22 * u, Ui.A(Ui.Cyan, MX.Sat(8 - screenT)));
-        Ui.Txt("v1.0", Ui.W - 20 * u, Ui.H - 34 * u, 18 * u, Ui.Dim, 2);
+        Ui.Txt("v1.2", Ui.W - 20 * u, Ui.H - 34 * u, 18 * u, Ui.Dim, 2);
     }
 
     static void Header(string title, string sub)
@@ -424,6 +444,9 @@ public static class App
         if (line.Length > 0) Ui.Txt(line, x, y, size, c);
     }
 
+    static int settingsTab;
+    public static void TestSettingsTab(int t) => settingsTab = t;
+
     static void SettingsScreen()
     {
         float u = Ui.U;
@@ -431,32 +454,68 @@ public static class App
         else Ui.Vignette(1);
         Header("SETTINGS", "Changes apply immediately and are saved.");
         var s = save.Settings;
-        float x = 80 * u, y = 180 * u, w = 760 * u, h = 52 * u;
-        Ui.PanelBox(new Rectangle(x - 20 * u, y - 16 * u, w + 40 * u, h * 12 + 30 * u));
-        float v;
-        v = s.MouseSensitivity; if (Ui.Slider("sens", new Rectangle(x, y, w, h), ref v, 0.2f, 3f, "Mouse sensitivity", "{0:0.00}")) s.MouseSensitivity = v; y += h;
-        bool b = s.InvertY; if (Ui.Toggle("inv", new Rectangle(x, y, w, h), ref b, "Invert mouse Y")) s.InvertY = b; y += h;
-        v = s.Fov; if (Ui.Slider("fov", new Rectangle(x, y, w, h), ref v, 50, 90, "Field of view", "{0:0}")) s.Fov = MathF.Round(v); y += h;
-        v = s.CameraShake; if (Ui.Slider("shake", new Rectangle(x, y, w, h), ref v, 0, 1.5f, "Camera shake", "{0:0.00}")) s.CameraShake = v; y += h;
-        v = s.MasterVolume; if (Ui.Slider("mvol", new Rectangle(x, y, w, h), ref v, 0, 1, "Master volume", "{0:P0}")) { s.MasterVolume = v; ApplySettings(); } y += h;
-        v = s.MusicVolume; if (Ui.Slider("muvol", new Rectangle(x, y, w, h), ref v, 0, 1, "Music volume", "{0:P0}")) { s.MusicVolume = v; ApplySettings(); } y += h;
-        v = s.SfxVolume; if (Ui.Slider("svol", new Rectangle(x, y, w, h), ref v, 0, 1, "Effects volume", "{0:P0}")) { s.SfxVolume = v; ApplySettings(); } y += h;
-        b = s.Fullscreen; if (Ui.Toggle("fs", new Rectangle(x, y, w, h), ref b, "Fullscreen (F11)")) { s.Fullscreen = b; ApplySettings(); } y += h;
-        b = s.Bloom; if (Ui.Toggle("bloom", new Rectangle(x, y, w, h), ref b, "Bloom glow")) { s.Bloom = b; ApplySettings(); } y += h;
-        // quality as three buttons
-        Ui.Txt("Effects quality", x, y + h / 2 - 14 * u, 26 * u, Ui.Text);
-        string[] q = { "LOW", "MEDIUM", "HIGH" };
-        for (int i = 0; i < 3; i++)
-            if (Ui.Button("q" + i, new Rectangle(x + w - (3 - i) * 128 * u, y + 6 * u, 120 * u, h - 12 * u), q[i], true, s.Quality == i, 20 * u)) { s.Quality = i; ApplySettings(); }
-        y += h;
-        b = s.ShowFps; if (Ui.Toggle("fps", new Rectangle(x, y, w, h), ref b, "Show FPS")) s.ShowFps = b; y += h;
-        if (Ui.Button("reset", new Rectangle(x, y + 10 * u, 260 * u, 46 * u), "RESET DEFAULTS")) { save.Settings = new Settings(); ApplySettings(); }
+        float x = 80 * u, y = 160 * u, w = 860 * u, h = 50 * u;
+        if (Ui.Button("tab0", new Rectangle(x - 20 * u, y, 200 * u, 46 * u), "GENERAL", true, settingsTab == 0)) settingsTab = 0;
+        if (Ui.Button("tab1", new Rectangle(x + 194 * u, y, 200 * u, 46 * u), "GRAPHICS", true, settingsTab == 1)) settingsTab = 1;
+        y += 70 * u;
+        float v; bool b;
+        if (settingsTab == 0)
+        {
+            Ui.PanelBox(new Rectangle(x - 20 * u, y - 16 * u, w + 40 * u, h * 9 + 30 * u));
+            v = s.MouseSensitivity; if (Ui.Slider("sens", new Rectangle(x, y, w, h), ref v, 0.2f, 3f, "Mouse sensitivity", "{0:0.00}")) s.MouseSensitivity = v; y += h;
+            b = s.InvertY; if (Ui.Toggle("inv", new Rectangle(x, y, w, h), ref b, "Invert mouse Y")) s.InvertY = b; y += h;
+            v = s.Fov; if (Ui.Slider("fov", new Rectangle(x, y, w, h), ref v, 50, 90, "Field of view", "{0:0}")) s.Fov = MathF.Round(v); y += h;
+            v = s.CameraShake; if (Ui.Slider("shake", new Rectangle(x, y, w, h), ref v, 0, 1.5f, "Camera shake", "{0:0.00}")) s.CameraShake = v; y += h;
+            v = s.MasterVolume; if (Ui.Slider("mvol", new Rectangle(x, y, w, h), ref v, 0, 1, "Master volume", "{0:P0}")) { s.MasterVolume = v; ApplySettings(); } y += h;
+            v = s.MusicVolume; if (Ui.Slider("muvol", new Rectangle(x, y, w, h), ref v, 0, 1, "Music volume", "{0:P0}")) { s.MusicVolume = v; ApplySettings(); } y += h;
+            v = s.SfxVolume; if (Ui.Slider("svol", new Rectangle(x, y, w, h), ref v, 0, 1, "Effects volume", "{0:P0}")) { s.SfxVolume = v; ApplySettings(); } y += h;
+            b = s.Fullscreen; if (Ui.Toggle("fs", new Rectangle(x, y, w, h), ref b, "Fullscreen (F11)")) { s.Fullscreen = b; ApplySettings(); } y += h;
+            b = s.ShowFps; if (Ui.Toggle("fps", new Rectangle(x, y, w, h), ref b, "Show FPS")) s.ShowFps = b; y += h;
+        }
+        else
+        {
+            Ui.PanelBox(new Rectangle(x - 20 * u, y - 16 * u, w + 40 * u, h * 11 + 50 * u));
+            // presets
+            Ui.Txt("Quality preset", x, y + h / 2 - 14 * u, 26 * u, Ui.Text);
+            for (int i = 0; i < 5; i++)
+                if (Ui.Button("pre" + i, new Rectangle(x + 230 * u + i * 128 * u, y + 5 * u, 122 * u, h - 10 * u), SaveData_PresetName(i), true, s.Preset == i, 19 * u))
+                { s.ApplyPreset(i); ApplySettings(); }
+            y += h;
+            Ui.Txt(s.Preset < 0 ? "Custom settings" : s.Preset == 0 ? "For very old laptops and basic integrated graphics." : s.Preset == 1 ? "For older or low-power PCs." : s.Preset == 2 ? "Balanced for mid-range PCs." : s.Preset == 3 ? "Full detail for gaming PCs." : "Supersampled, maximum shadow and occlusion quality for high-end PCs.",
+                x + 230 * u, y - 4 * u, 18 * u, Ui.Dim);
+            y += 26 * u;
+            void Custom() { s.Preset = -1; ApplySettings(); }
+            v = s.RenderScale; if (Ui.Slider("rscale", new Rectangle(x, y, w, h), ref v, 0.5f, 1.5f, "Render resolution", "{0:P0}")) { s.RenderScale = MathF.Round(v * 20) / 20; Custom(); } y += h;
+            Ui.Txt("Shadows", x, y + h / 2 - 14 * u, 26 * u, Ui.Text);
+            string[] sq = { "OFF", "LOW", "MEDIUM", "HIGH" };
+            for (int i = 0; i < 4; i++)
+                if (Ui.Button("sh" + i, new Rectangle(x + w - (4 - i) * 128 * u, y + 5 * u, 122 * u, h - 10 * u), sq[i], true, s.Shadows == i, 19 * u)) { s.Shadows = i; Custom(); }
+            y += h;
+            b = s.SSAO; if (Ui.Toggle("ssao", new Rectangle(x, y, w, h), ref b, "Ambient occlusion")) { s.SSAO = b; Custom(); } y += h;
+            b = s.GodRays; if (Ui.Toggle("rays", new Rectangle(x, y, w, h), ref b, "Volumetric sun shafts")) { s.GodRays = b; Custom(); } y += h;
+            b = s.Bloom; if (Ui.Toggle("bloom", new Rectangle(x, y, w, h), ref b, "Bloom glow")) { s.Bloom = b; Custom(); } y += h;
+            Ui.Txt("Effects detail", x, y + h / 2 - 14 * u, 26 * u, Ui.Text);
+            string[] q = { "LOW", "MEDIUM", "HIGH" };
+            for (int i = 0; i < 3; i++)
+                if (Ui.Button("q" + i, new Rectangle(x + w - (3 - i) * 128 * u, y + 5 * u, 122 * u, h - 10 * u), q[i], true, s.Quality == i, 19 * u)) { s.Quality = i; Custom(); }
+            y += h;
+            v = s.DrawDistance; if (Ui.Slider("dd", new Rectangle(x, y, w, h), ref v, 0.4f, 1.5f, "Draw distance", "{0:P0}")) { s.DrawDistance = MathF.Round(v * 20) / 20; Custom(); } y += h;
+            Ui.Txt("Frame rate limit", x, y + h / 2 - 14 * u, 26 * u, Ui.Text);
+            int[] caps = { 30, 60, 120, 0 };
+            for (int i = 0; i < 4; i++)
+                if (Ui.Button("cap" + i, new Rectangle(x + w - (4 - i) * 128 * u, y + 5 * u, 122 * u, h - 10 * u), caps[i] == 0 ? "MAX" : caps[i].ToString(), true, s.FpsCap == caps[i], 19 * u)) { s.FpsCap = caps[i]; ApplySettings(); }
+            y += h;
+            Ui.Txt($"Current: {Raylib.GetFPS()} FPS", x, y + 6 * u, 20 * u, Ui.Cyan);
+        }
+        if (Ui.Button("reset", new Rectangle(Ui.W - 300 * u, Ui.H - 200 * u, 220 * u, 64 * u), "DEFAULTS")) { save.Settings = new Settings(); ApplySettings(); }
         if (Ui.Button("sback", new Rectangle(Ui.W - 300 * u, Ui.H - 120 * u, 220 * u, 64 * u), "BACK") || (BackPressed() && screenT > 0.1f))
         {
             save.Save();
             Go(settingsBack);
         }
     }
+
+    static string SaveData_PresetName(int i) => Settings.PresetNames[i];
 
     static void Controls()
     {
@@ -562,5 +621,25 @@ public static class App
     public static GameSession Game => game;
     public static void TestGo(Screen s) { if (s == Screen.Playing && game == null) StartGame(); else Go(s); }
     public static void TestQuit() => quit = true;
+    static bool previewCam;
+    public static void TestPreviewEnemy(string name, float yaw)
+    {
+        previewCam = true;
+        menu.Enemies.Clear();
+        var def = name == "KRONAXIS" ? EnemyTitan.Kronaxis : EnemyTitan.Skarrgoth;
+        var p = menu.Player;
+        var e = new EnemyTitan(def, p.Pos + new Vector3(0, 0, 0), yaw) { Puppet = true };
+        e.Pos.Y = World.Height(e.Pos.X, e.Pos.Z);
+        menu.Enemies.Add(e);
+        p.Pos += new Vector3(0, -400, 0);
+    }
+    public static void TestPreview(string id, int form, float yaw)
+    {
+        previewCam = true;
+        selTitan = id; if (!save.TitansUnlocked.Contains(id)) save.TitansUnlocked.Add(id);
+        if (form >= 0) { save.FormUnlocked[id] = 3; save.SelectedForm[id] = form; }
+        RebuildMenuTitan();
+        menu.Player.Yaw = yaw;
+    }
     public static void TestBackToMenu() => BackToMenu();
 }
