@@ -162,7 +162,7 @@ public partial class PlayerTitan
                     var dir2 = MX.Flat(MX.RUnit()); if (dir2.LengthSquared() < 0.01f) dir2 = Vector3.UnitX;
                     Debris.Spawn(Pos + Vector3.Normalize(dir2) * 30 * s + Vector3.UnitY * 3, Vector3.Normalize(dir2) * MX.R(20, 45) + Vector3.UnitY * MX.R(25, 55), new Vector3(MX.R(3, 7), MX.R(2, 5), MX.R(3, 7)) * MathF.Sqrt(s), new Vector3(0.42f, 0.38f, 0.34f), 0, 0);
                 }
-                hitStop = 0.14f; CameraRig.Shake(1.5f); CameraRig.Aberration(0.7f);
+                hitStop = 0.16f; Renderer.Flash = 0.5f; CameraRig.Shake(1.5f); CameraRig.Aberration(0.7f);
                 Sfx.Play(Snd.Stomp, 1f, 0.65f); Sfx.Play(Snd.BigExplosion, 0.7f, 0.7f);
                 g.OnGroundPound();
             }
@@ -212,7 +212,7 @@ public partial class PlayerTitan
             else
             {
                 dashDir = moveDir.LengthSquared() > 0.01f ? moveDir : Fwd;
-                DashT = 0.38f; Invuln = 0.42f; DashCd = DashCooldown; dodgeRewarded = false;
+                DashT = 0.38f; Invuln = 0.5f; DashCd = DashCooldown; dodgeRewarded = false;
                 Stamina -= 18; Cur = Move.None; combo = 0;
                 Yaw = MX.YawOf(dashDir);
                 Sfx.Play(Snd.Whoosh, 1f, 0.55f); Effects.Dust(Pos, 26 * S, 10);

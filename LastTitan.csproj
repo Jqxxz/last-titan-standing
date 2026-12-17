@@ -10,7 +10,7 @@
     <RootNamespace>LastTitan</RootNamespace>
     <Product>Last Titan Standing</Product>
     <AssemblyTitle>Last Titan Standing</AssemblyTitle>
-    <Version>1.6.0</Version>
+    <Version>1.6.1</Version>
     <ApplicationIcon>icon.ico</ApplicationIcon>
     <InvariantGlobalization>true</InvariantGlobalization>
     <TieredPGO>true</TieredPGO>

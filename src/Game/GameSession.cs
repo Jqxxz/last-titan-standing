@@ -270,7 +270,7 @@ public class GameSession
             o.T += dt;
             var target = p.Center;
             float d = Vector3.Distance(o.Pos, target);
-            if (o.T > 0.7f && !p.Dead && d < 260 + p.Radius * 4)
+            if (o.T > 0.6f && !p.Dead && d < 380 + p.Radius * 4)
             {
                 var want = Vector3.Normalize(target - o.Pos) * (90 + o.T * 60);
                 o.Vel = MX.Damp(o.Vel, want, 5, dt);
@@ -350,6 +350,7 @@ public class GameSession
             var m = Milestones[nextMilestone++];
             int bonus = m.n * 120;
             ShowBanner(m.name + "!", $"{m.n} COMBO   +{bonus:N0}", Ui.Gold);
+            SlowMo(0.35f, 0.4f);
             Score += bonus;
             Player.Energy = MathF.Min(Player.St.MaxEnergy, Player.Energy + 25);
             Sfx.Play(Snd.Evolve, 0.7f, 1.3f);
@@ -568,8 +569,9 @@ public class GameSession
         {
             float pulse = 1 + 0.25f * MathF.Sin(Time * 9 + o.T * 3);
             var col = o.Health ? new Vector3(0.35f, 1f, 0.5f) : Player.St.Glow;
-            Renderer.Part(MeshKind.Sphere, o.Pos, Quaternion.Identity, new Vector3(2.6f * pulse), col, Shaders.Emissive, 3.5f);
-            Renderer.AddGlow(MeshKind.Sphere, MX.Box(o.Pos, new Vector3(6f * pulse)), col, 0.35f);
+            Renderer.Part(MeshKind.Sphere, o.Pos, Quaternion.Identity, new Vector3(4.5f * pulse), col, Shaders.Emissive, 4.5f);
+            Renderer.AddGlow(MeshKind.Sphere, MX.Box(o.Pos, new Vector3(11f * pulse)), col, 0.45f);
+            Renderer.AddLight(o.Pos, 30, col * 1.5f);
         }
         Effects.SubmitGeometry();
         // city ambient glow lights near the camera
