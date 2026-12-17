@@ -52,6 +52,7 @@ public static class App
             if (fi >= 0 && fi + 1 < args.Length && int.TryParse(args[fi + 1], out int fv)) { save.FormUnlocked[save.SelectedTitan] = fv; save.SelectedForm[save.SelectedTitan] = fv; }
             if (args.Contains("--abilities")) { save.Upgrades["pulse"] = 1; save.Upgrades["rage"] = 1; }
             if (args.Contains("--noshadow")) save.Settings.Shadows = 0;
+            if (args.Contains("--final")) { save.Upgrades["growth"] = 10; save.FormUnlocked["kaizer"] = 3; save.SelectedForm["kaizer"] = 3; }
             int pi = Array.IndexOf(args, "--preset");
             if (pi >= 0 && pi + 1 < args.Length && int.TryParse(args[pi + 1], out int pv)) save.Settings.ApplyPreset(pv);
         }
@@ -127,6 +128,8 @@ public static class App
         {
             if (Raylib.WindowShouldClose()) { if (screen is Screen.Playing or Screen.Paused) game?.Bank(); break; }
             float dt = MathF.Min(Raylib.GetFrameTime(), 1f / 20f);
+            Adaptive.Enabled = save.Settings.AdaptivePerformance || Platform.Mode == GfxMode.Software;
+            Adaptive.Update(Raylib.GetFrameTime(), save.Settings.FpsCap > 0 ? save.Settings.FpsCap : Math.Clamp(Raylib.GetMonitorRefreshRate(Raylib.GetCurrentMonitor()), 60, 240));
             t += dt; screenT += dt;
             auto?.Tick(dt);
             if (Raylib.IsKeyPressed(KeyboardKey.F11)) { save.Settings.Fullscreen = !save.Settings.Fullscreen; Raylib.ToggleBorderlessWindowed(); save.Save(); }
@@ -353,7 +356,7 @@ public static class App
         Ui.Txt($"EVOLUTION POINTS  {save.EvolutionPoints}", x, by, 24 * u, Ui.Gold);
         Ui.Txt($"BEST  {save.BestScore:N0}     CAREER  {save.CareerScore:N0}     TITANS SLAIN  {save.TitansDefeated}", x, by + 32 * u, 20 * u, Ui.Dim);
         if (lastEp > 0 && screenT < 8) Ui.Txt($"+{lastEp} EP earned last run", x, by - 34 * u, 22 * u, Ui.A(Ui.Cyan, MX.Sat(8 - screenT)));
-        Ui.Txt("v1.4", Ui.W - 20 * u, Ui.H - 34 * u, 18 * u, Ui.Dim, 2);
+        Ui.Txt("v1.5", Ui.W - 20 * u, Ui.H - 34 * u, 18 * u, Ui.Dim, 2);
     }
 
     static void Header(string title, string sub)
@@ -554,7 +557,7 @@ public static class App
         }
         else
         {
-            Ui.PanelBox(new Rectangle(x - 20 * u, y - 16 * u, w + 40 * u, h * 11 + 50 * u));
+            Ui.PanelBox(new Rectangle(x - 20 * u, y - 16 * u, w + 40 * u, h * 12 + 50 * u));
             // presets
             Ui.Txt("Quality preset", x, y + h / 2 - 14 * u, 26 * u, Ui.Text);
             for (int i = 0; i < 5; i++)
@@ -571,6 +574,7 @@ public static class App
             for (int i = 0; i < 4; i++)
                 if (Ui.Button("sh" + i, new Rectangle(x + w - (4 - i) * 128 * u, y + 5 * u, 122 * u, h - 10 * u), sq[i], true, s.Shadows == i, 19 * u)) { s.Shadows = i; Custom(); }
             y += h;
+            b = s.AdaptivePerformance; if (Ui.Toggle("adapt", new Rectangle(x, y, w, h), ref b, "Adaptive performance (keeps FPS at your monitor rate)")) { s.AdaptivePerformance = b; } y += h;
             b = s.SSAO; if (Ui.Toggle("ssao", new Rectangle(x, y, w, h), ref b, "Ambient occlusion")) { s.SSAO = b; Custom(); } y += h;
             b = s.GodRays; if (Ui.Toggle("rays", new Rectangle(x, y, w, h), ref b, "Volumetric sun shafts")) { s.GodRays = b; Custom(); } y += h;
             b = s.Bloom; if (Ui.Toggle("bloom", new Rectangle(x, y, w, h), ref b, "Bloom glow")) { s.Bloom = b; Custom(); } y += h;
@@ -585,7 +589,7 @@ public static class App
             for (int i = 0; i < 4; i++)
                 if (Ui.Button("cap" + i, new Rectangle(x + w - (4 - i) * 128 * u, y + 5 * u, 122 * u, h - 10 * u), caps[i] == 0 ? "MAX" : caps[i].ToString(), true, s.FpsCap == caps[i], 19 * u)) { s.FpsCap = caps[i]; ApplySettings(); }
             y += h;
-            Ui.Txt($"Current: {Raylib.GetFPS()} FPS", x, y + 6 * u, 20 * u, Ui.Cyan);
+            Ui.Txt($"Current: {Raylib.GetFPS()} FPS   resolution {Renderer.EffScale:P0}   distance {Renderer.EffDist:P0}", x, y + 6 * u, 20 * u, Ui.Cyan);
         }
         if (Ui.Button("reset", new Rectangle(Ui.W - 300 * u, Ui.H - 200 * u, 220 * u, 64 * u), "DEFAULTS")) { save.Settings = new Settings(); ApplySettings(); }
         if (Ui.Button("sback", new Rectangle(Ui.W - 300 * u, Ui.H - 120 * u, 220 * u, 64 * u), "BACK") || (BackPressed() && screenT > 0.1f))

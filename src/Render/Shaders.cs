@@ -124,7 +124,7 @@ vec3 skyColor(vec3 d){
     float mh = 0.088 * pow(prof, 1.25);
     mh = min(mh, 0.081 + 0.004 * sin(az * 60.0));
     mh += (noise(vec3(az * 30.0, 0.0, 1.0)) - 0.5) * 0.004 * prof;
-    if (h < mh && h > -0.03 && prof > 0.0) {
+    if (h < mh && h > 0.0 && prof > 0.0) {
         float k = h / max(mh, 0.0001);
         float streak = noise(vec3(az * 55.0, h * 120.0, 3.0));
         float snow = smoothstep(0.55, 0.62, k + (streak - 0.5) * 0.25);

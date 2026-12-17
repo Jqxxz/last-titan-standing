@@ -51,6 +51,9 @@ public static unsafe class Renderer
     public static bool SSAOOn = true, GodRaysOn = true;
     public static int SSAOSamples = 12, ShadowTaps = 12, MaxLights = 24;
     public static float DrawDist = 1f;
+    public static float EffDist => DrawDist * Adaptive.Dist;
+    public static float EffScale => MathF.Max(0.3f, MathF.Round(RenderScale * Adaptive.Scale * 20f) / 20f);
+    static int shadowFrame;
     public static bool LowQ;
     static int uLowQ, uCLowQ;
     static bool targetsHdr;
@@ -230,7 +233,7 @@ public static unsafe class Renderer
     static void EnsureTargets()
     {
         int sw = Math.Max(Raylib.GetScreenWidth(), 64), sh = Math.Max(Raylib.GetScreenHeight(), 64);
-        int w = Math.Max(64, (int)(sw * RenderScale)), h = Math.Max(64, (int)(sh * RenderScale));
+        int w = Math.Max(64, (int)(sw * EffScale)), h = Math.Max(64, (int)(sh * EffScale));
         bool wantHdr = !LowQ;
         if (w != rtW || h != rtH || sceneRT.Id == 0 || wantHdr != targetsHdr)
         {
@@ -320,6 +323,8 @@ public static unsafe class Renderer
     static void RenderShadows()
     {
         if (shadowSize == 0) return;
+        // lower shadow settings refresh the shadow map every other frame
+        if (ShadowQuality < 3 && (shadowFrame++ & 1) == 1) return;
         var up = MathF.Abs(SunDir.Y) > 0.95f ? Vector3.UnitZ : Vector3.UnitY;
         var fwd = -SunDir;
         var right = Vector3.Normalize(Vector3.Cross(fwd, up));

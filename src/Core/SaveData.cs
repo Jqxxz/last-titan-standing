@@ -23,6 +23,7 @@ public class Settings
     public float DrawDistance { get; set; } = 1f;
     public int FpsCap { get; set; } = 0;         // 0 = monitor refresh rate
     public bool AutoConfigured { get; set; } = false;
+    public bool AdaptivePerformance { get; set; } = true;
 
     public static readonly string[] PresetNames = { "POTATO", "LOW", "MEDIUM", "HIGH", "ULTRA" };
 

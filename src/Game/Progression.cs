@@ -93,7 +93,7 @@ public static class Progression
         new UpgradeDef { Id = "regen", Name = "REGENERATION", Desc = "+0.8 health per second per level", MaxLevel = 3, BaseCost = 4 },
         new UpgradeDef { Id = "pulse", Name = "NUCLEAR PULSE", Desc = "Unlocks a massive radial blast (E)", MaxLevel = 1, BaseCost = 8 },
         new UpgradeDef { Id = "rage", Name = "TITAN RAGE", Desc = "Unlocks a 10 s berserk state (E)", MaxLevel = 1, BaseCost = 6 },
-        new UpgradeDef { Id = "growth", Name = "GIGANTISM", Desc = "+10% size, +7% health and damage per level", MaxLevel = 5, BaseCost = 5 },
+        new UpgradeDef { Id = "growth", Name = "GIGANTISM", Desc = "+12% size (stacks), +7% health and damage", MaxLevel = 10, BaseCost = 3 },
     };
 
     public static readonly SpecialDef[] Specials =
@@ -121,13 +121,13 @@ public static class Progression
             StaminaRegen = 16 * up("endurance", 0.12f),
             MaxEnergy = d.Energy * f.Energy * up("reactor", 0.12f),
             EnergyRegen = 2.2f * up("reactor", 0.12f),
-            Speed = d.Speed * (0.92f + f.Scale * 0.08f),
+            Speed = d.Speed * (0.92f + f.Scale * 0.08f) * up("growth", 0.05f),
             MeleeDmg = d.Melee * f.Dmg * up("claws", 0.15f) * up("growth", 0.07f),
             BreathDmg = d.Breath * f.Dmg * up("breath", 0.15f) * up("growth", 0.07f),
             BreathCooldown = 2.6f * (1 - 0.1f * s.Up("cooling")),
             EnergyDrain = 20f * (1 - 0.08f * s.Up("cooling")),
             Regen = 0.8f * s.Up("regen"),
-            Scale = d.Scale * f.Scale * up("growth", 0.1f),
+            Scale = d.Scale * f.Scale * MathF.Pow(1.12f, s.Up("growth")),
             Vein = f.Vein,
             Glow = Vector3.Lerp(d.Glow, f.GlowShift, f.GlowMix),
         };

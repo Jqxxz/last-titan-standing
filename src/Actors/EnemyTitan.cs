@@ -47,8 +47,8 @@ public partial class EnemyTitan
     };
     public static readonly EnemyDef Magorr = new()
     {
-        Name = "MAGORR", Title = "THE PRIMAL COLOSSUS", Hp = 26000, Scale = 1.7f, Speed = 30, Damage = 1.7f, Style = 3, CanSpit = true,
-        Skin = new(0.2f, 0.15f, 0.12f), Crystal = new(1f, 0.55f, 0.2f), Eye = new(1f, 0.78f, 0.3f), Points = 250000, Ep = 60
+        Name = "MAGORR", Title = "THE PRIMAL COLOSSUS", Hp = 26000, Scale = 5.6f, Speed = 55, Damage = 1.7f, Style = 3, CanSpit = false,
+        Skin = new(0.2f, 0.15f, 0.12f), Crystal = new(0.45f, 0.38f, 0.32f), Eye = new(0.55f, 0.4f, 0.18f), Points = 250000, Ep = 60
     };
     public static readonly EnemyDef[] All = { Skarrgoth, Zharak, Serrakh, Kronaxis, Magorr };
 
@@ -113,7 +113,7 @@ public partial class EnemyTitan
                     Pos.Y = MX.Lerp(ground - 45 * S, ground, k);
                     Pos += MX.Fwd(Yaw) * 6 * dt;
                     bool wet = ground < World.WaterLevel;
-                    if (!wet && MX.Chance(dt * 10)) { Effects.Dust((Pos + MX.RUnit() * 20 * S) with { Y = ground }, 18 * S, 2); if (MX.Chance(0.3f)) Effects.Sparks(Pos with { Y = ground + 2 }, 6, 30, new Color(255, 160, 80, 255)); }
+                    if (!wet && MX.Chance(dt * 10)) { Effects.Dust((Pos + MX.RUnit() * 20 * S) with { Y = ground }, 18 * S, 2); if (Def.Style != 3 && MX.Chance(0.3f)) Effects.Sparks(Pos with { Y = ground + 2 }, 6, 30, new Color(255, 160, 80, 255)); }
                     if (wet && MX.Chance(dt * 25)) Effects.Emit((Pos + MX.RUnit() * 25 * S) with { Y = World.WaterLevel + 2 }, Vector3.UnitY * MX.R(15, 30) + MX.RUnit() * 6, 1.6f, 8, 20, new Color(210, 225, 235, 200), new Color(210, 225, 235, 0), false, 0.4f, 18f);
                     rear = MX.Damp(rear, T > StateDur * 0.6f ? 1 : 0.2f, 2, dt);
                     CameraRig.Shake(0.12f);
@@ -256,7 +256,8 @@ public partial class EnemyTitan
                     var c = Pos + MX.Fwd(Yaw) * 26 * S;
                     World.ScoreToPlayer = false; World.Damage(c + Vector3.UnitY * 5, 60 * S, 140, DmgSrc.Enemy); World.ScoreToPlayer = true;
                     Effects.Dust(c, 45 * S, 22);
-                    Effects.AddRing(c + Vector3.UnitY, 90 * S, 0.8f, Def.Crystal);
+                    if (Def.Style != 3) Effects.AddRing(c + Vector3.UnitY, 90 * S, 0.8f, Def.Crystal);
+                    else Effects.Dust(c, 70 * S, 30);
                     CameraRig.ShakeAt(c, 1.0f);
                     Sfx.Play(Snd.Stomp, 1f, 0.7f, c);
                     if (MX.FlatDist(c, p.Pos) < 75 * S && p.Grounded) p.TakeDamage(55 * dmg, p.Pos - c, 30, g);

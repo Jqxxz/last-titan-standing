@@ -431,6 +431,7 @@ public partial class EnemyTitan
         foreach (var e in qs.Eyes)
         {
             var ep = SkinnedModel.Attach(head, qs.Heads[QB.Head], e, s);
+            if (Def.Style == 3) { Renderer.Part(MeshKind.Sphere, ep, head.Rot, new Vector3(1.0f, 0.7f, 0.9f) * s, Def.Eye, Shaders.Plain, 0.15f); continue; }   // natural eyes, no glow
             Renderer.Part(MeshKind.Sphere, ep, head.Rot, new Vector3(1.2f, 0.8f, 1.1f) * s, Def.Eye, Shaders.Emissive, 2.8f * MathF.Max(glowK, 0.3f));
             Renderer.AddGlow(MeshKind.Sphere, MX.Box(ep, new Vector3(2.4f * s)), Def.Eye, 0.3f * glowK);
         }
@@ -447,7 +448,7 @@ public partial class EnemyTitan
             if (ci % 3 == 0) Renderer.AddGlow(TitanShapes.CrystalMesh, MX.Compose(p - d * 2.2f * sc, q, new Vector3(sc * 1.35f)), Def.Crystal, 0.3f * glowK);
             ci++;
         }
-        if (glowK > 0.2f) Renderer.AddLight(qpose[QB.Torso].Pos + Vector3.UnitY * 16 * s, 110 * s, Def.Crystal * 1.3f * glowK);
+        if (glowK > 0.2f && Def.Style != 3) Renderer.AddLight(qpose[QB.Torso].Pos + Vector3.UnitY * 16 * s, 110 * s, Def.Crystal * 1.3f * glowK);
 
         var mouth = SkinnedModel.Attach(head, qs.Heads[QB.Head], qs.Mouth, s);
         if (State == St.Attack && Attack == Atk.Beam)
@@ -461,7 +462,7 @@ public partial class EnemyTitan
         }
         else if (State == St.Windup && Attack == Atk.Beam)
             Renderer.AddGlow(MeshKind.Sphere, MX.Box(mouth, new Vector3(7 * s * MX.Sat(T / StateDur))), Def.Crystal, 1.6f);
-        else if (State == St.Windup && Attack == Atk.Charge)
+        else if (State == St.Windup && Attack == Atk.Charge && Def.Style != 3)
             Renderer.AddGlow(MeshKind.Sphere, MX.Box(head.Pos, new Vector3(26 * s)), Def.Crystal, 0.12f + 0.08f * MathF.Sin(time * 30));
     }
 }

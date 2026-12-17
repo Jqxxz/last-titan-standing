@@ -305,7 +305,15 @@ public class GameSession
         phaseTimer += dt;
         if (Final)
         {
-            if (!finalSpawned && phaseTimer > 3f) { finalSpawned = true; SpawnBoss(EnemyTitan.Magorr, false, 1f); }
+            if (!finalSpawned && phaseTimer > 3f)
+            {
+                finalSpawned = true;
+                // as tall as the skyscrapers, and a little taller than the fully grown player
+                var mg = EnemyTitan.Magorr.Clone(1f);
+                mg.Scale = MathF.Max(EnemyTitan.Magorr.Scale, Player.Height * 1.12f / 54f);
+                mg.Speed = EnemyTitan.Magorr.Speed * MathF.Sqrt(mg.Scale / EnemyTitan.Magorr.Scale);
+                SpawnBoss(mg, false, 1f);
+            }
         }
         else if (Phase != 99 && Phase % 2 == 0 && Boss == null && (Score >= nextBossScore || phaseTimer > 220))
             SpawnBoss(Campaign[stage].def, Campaign[stage].ocean, 1f);
@@ -331,7 +339,7 @@ public class GameSession
         {
             var away = MX.Flat(-Player.Pos); if (away.LengthSquared() < 1) away = Vector3.UnitX;
             away = Vector3.Normalize(away);
-            pos = Player.Pos + away * 480; pos.X = MX.Clamp(pos.X, -1350, 1350); pos.Z = MX.Clamp(pos.Z, -1350, 1350);
+            pos = Player.Pos + away * (380 + 40 * def.Scale); pos.X = MX.Clamp(pos.X, -1350, 1350); pos.Z = MX.Clamp(pos.Z, -1350, 1350);
         }
         var d = def.Clone(hpMul);
         var yaw = MX.YawOf(MX.Flat(Player.Pos - pos));
@@ -340,8 +348,9 @@ public class GameSession
         if (!Final && Phase != 99 && Phase % 2 == 0) Phase++;
         Objective = $"DEFEAT {d.Name}, {d.Title}";
         Sfx.SetMusic(Sfx.Track.Boss);
-        var camFrom = pos + MX.Fwd(yaw) * 280 + Vector3.UnitY * 95 + MX.Right(yaw) * 110;
-        CameraRig.Cinematic(pos + Vector3.UnitY * 30, camFrom, 5.5f);
+        float ck = MathF.Max(1f, d.Scale / 1.5f);
+        var camFrom = pos + (MX.Fwd(yaw) * 280 + Vector3.UnitY * 95 + MX.Right(yaw) * 110) * ck;
+        CameraRig.Cinematic(pos + Vector3.UnitY * 30 * ck, camFrom, 5.5f);
         Sfx.Play(Snd.EnemyRoar, 1f, 0.9f / d.Scale);
         Notify($"WARNING: {d.Name} APPROACHES");
         foreach (var u in Units) u.Suppressed = 6;
@@ -386,6 +395,7 @@ public class GameSession
     public void Render()
     {
         var cam = CameraRig.Cam;
+        View.Set(cam, Raylib.GetScreenWidth() / (float)Math.Max(1, Raylib.GetScreenHeight()));
         var fwd = Vector3.Normalize(cam.Target - cam.Position);
         World.Submit(cam.Position, fwd, Time);
         Debris.Submit(cam.Position, fwd);

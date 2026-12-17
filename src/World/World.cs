@@ -722,8 +722,8 @@ public static class World
         else Renderer.Add(MeshKind.Ocean, oceanM, new Vector3(1), Shaders.Water);
 
         foreach (var s in statics)
-            if (Vector3.DistanceSquared(s.pos, cam) < 3200f * 3200f * Renderer.DrawDist * Renderer.DrawDist) Renderer.Box(s.pos, s.size, s.col, s.type);
-        foreach (var r in rubble) Renderer.Box(r.pos, r.size, r.col, Shaders.Rubble);
+            if (Vector3.DistanceSquared(s.pos, cam) < 3200f * 3200f * Renderer.EffDist * Renderer.EffDist && View.Visible(s.pos, s.size.Length() * 0.5f)) Renderer.Box(s.pos, s.size, s.col, s.type);
+        foreach (var r in rubble) if (View.Visible(r.pos, r.size.X + r.size.Z)) Renderer.Box(r.pos, r.size, r.col, Shaders.Rubble);
 
         float blink = MathF.Sin(time * 3f) > 0.3f ? 3f : 0.2f;
         foreach (var b in Buildings)
@@ -732,9 +732,9 @@ public static class World
             var center = b.Pos + new Vector3(0, b.H * 0.5f, 0);
             var to = center - cam;
             float dist = to.Length();
-            if (dist > 5200 * Renderer.DrawDist) continue;
+            if (dist > 5200 * Renderer.EffDist) continue;
             float rad = MathF.Max(b.H, MathF.Max(b.W, b.D)) * 0.6f;
-            if (dist > rad + 60 && Vector3.Dot(to / dist, camFwd) < -0.15f) continue;
+            if (!View.Visible(center, MathF.Sqrt(b.W * b.W + b.H * b.H + b.D * b.D) * 0.5f + (b.Roof == 4 || b.Roof == 9 ? b.H * 0.3f : 0))) continue;
 
             if (b.Intact && !b.Collapsing)
             {
@@ -773,10 +773,10 @@ public static class World
             if (!p.Alive) continue;
             var to = p.Pos - cam;
             float d2 = to.LengthSquared();
-            float maxD = (p.Kind == 4 ? 4200 : p.Kind == 1 ? 1300 : p.Kind == 2 ? 700 : 1000) * Renderer.DrawDist;
+            float maxD = (p.Kind == 4 ? 4200 : p.Kind == 1 ? 1300 : p.Kind == 2 ? 700 : 1000) * Renderer.EffDist;
             if (Renderer.LowQ && (p.Kind == 2 || p.Kind == 4 && d2 > 900f * 900f || p.Kind == 1 && d2 > 450f * 450f)) continue;
             if (d2 > maxD * maxD) continue;
-            if (d2 > 3600 && Vector3.Dot(to, camFwd) < 0) continue;
+            if (!View.Visible(p.Pos + Vector3.UnitY * p.H * 0.5f, MathF.Max(p.R, p.H))) continue;
             DrawProp(p, d2);
         }
     }
