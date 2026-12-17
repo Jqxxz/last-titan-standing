@@ -28,18 +28,20 @@ public static class Effects
     static readonly float[] sortKeys = new float[MaxP];
     static readonly int[] sortIdx = new int[MaxP];
     public static int Quality = 2;
+    public static int MaxActive = MaxP;
     public static int Count => count;
     public static int FireCount => fires.Count;
 
     public static void Clear() { count = 0; fires.Clear(); rings.Clear(); flashes.Clear(); molten.Clear(); }
 
-    static float QMul => Quality == 0 ? 0.4f : Quality == 1 ? 0.7f : 1f;
+    static float QMul => Renderer.LowQ ? 0.3f : Quality == 0 ? 0.4f : Quality == 1 ? 0.7f : 1f;
 
     public static void Emit(Vector3 pos, Vector3 vel, float life, float s0, float s1, Color c0, Color c1, bool add, float drag = 0.5f, float grav = 0f, int var = -1)
     {
-        if (count >= MaxP) return;
+        if (count >= MaxActive) return;
         ref var p = ref ps[count++];
         p.Var = (byte)(var >= 0 ? var : add ? 0 : MX.RI(0, 4));
+        if (Renderer.LowQ && !add) { s0 *= 0.65f; s1 *= 0.65f; }
         p.Pos = pos; p.Vel = vel; p.Life = life; p.Max = life; p.S0 = s0; p.S1 = s1;
         p.C0 = c0; p.C1 = c1; p.Add = add; p.Drag = drag; p.Grav = grav;
         p.Rot = MX.R(0, 6.28f); p.RotV = MX.R(-1f, 1f);

@@ -33,7 +33,10 @@ public class QuadSpec
         return s;
     }
 
-    static QuadSpec Build(EnemyDef d)
+    /// <summary>CPU-only prebake (worker thread).</summary>
+    public static void Prebake(EnemyDef d) => Build(d, false);
+
+    static QuadSpec Build(EnemyDef d, bool gpu = true)
     {
         var q = new QuadSpec();
         var H = q.Heads;
@@ -81,8 +84,8 @@ public class QuadSpec
             q.Crystals.Add((QB.Tail0 + QB.TailN - 1, club + new Vector3(MathF.Cos(a) * 4, 3 + MathF.Sin(a) * 2, 0), Vector3.Normalize(new Vector3(MathF.Cos(a), 0.6f + MathF.Sin(a) * 0.4f, -0.3f)), 0.7f));
         }
 
-        var data = TitanShapes.LoadOrBakeData("enemy_" + d.Name.ToLowerInvariant(), () => MeshBaker.Bake(Sculpt(d, q), 0.42f, 1.8f));
-        q.Model = new SkinnedModel(data, H);
+        var data = TitanShapes.LoadOrBakeData("enemy_" + d.Name.ToLowerInvariant() + TitanShapes.Lod, () => MeshBaker.Bake(Sculpt(d, q), 0.42f * TitanShapes.CellMul, 1.8f));
+        if (gpu) q.Model = new SkinnedModel(data, H);
         return q;
     }
 

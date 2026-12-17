@@ -84,7 +84,7 @@ public static class Debris
             float dist2 = to.LengthSquared();
             if (dist2 > 1800f * 1800f * Renderer.DrawDist * Renderer.DrawDist) continue;
             if (dist2 > 900 && Vector3.Dot(to, camFwd) < -40) continue;
-            Renderer.Add(d.Big || d.Type == Shaders.Building && dist2 > 300 * 300 ? (int)MeshKind.Cube : Meshes.Debris, MX.Compose(d.Pos, d.Rot, d.Size), d.Col, d.Type, 0, d.Extra);
+            Renderer.Add(d.Big || Renderer.LowQ || d.Type == Shaders.Building && dist2 > 300 * 300 ? (int)MeshKind.Cube : Meshes.Debris, MX.Compose(d.Pos, d.Rot, d.Size), d.Col, d.Type, 0, d.Extra);
         }
     }
 }

@@ -51,9 +51,16 @@ public static unsafe class Renderer
     public static bool SSAOOn = true, GodRaysOn = true;
     public static int SSAOSamples = 12, ShadowTaps = 12, MaxLights = 24;
     public static float DrawDist = 1f;
+    public static bool LowQ;
+    static int uLowQ, uCLowQ;
+    static bool targetsHdr;
     public static Vector3 ShadowFocus;
     public static float ShadowExtent = 1300f;
     public static int DrawCalls;
+    public static long VertsLastFrame;
+    public static bool DumpBreakdown;
+    static long vertsAcc;
+    public static int OceanLo = -1;
 
     public static int Register(Mesh m)
     {
@@ -65,12 +72,14 @@ public static unsafe class Renderer
     {
         for (int i = 0; i < (int)MeshKind.Count; i++) Register(default);
         meshes[(int)MeshKind.Cube] = Raylib.GenMeshCube(1, 1, 1);
-        meshes[(int)MeshKind.Sphere] = Raylib.GenMeshSphere(0.5f, 12, 14);
-        meshes[(int)MeshKind.SphereHi] = Raylib.GenMeshSphere(0.5f, 20, 24);
-        meshes[(int)MeshKind.Cyl] = Raylib.GenMeshCylinder(0.5f, 1f, 16);
-        meshes[(int)MeshKind.Cone] = Raylib.GenMeshCone(0.5f, 1f, 12);
+        // lean primitives (raylib's generators produce ~900 vertices per cylinder)
+        meshes[(int)MeshKind.Sphere] = GenSphere(8, 12);
+        meshes[(int)MeshKind.SphereHi] = GenSphere(16, 24);
+        meshes[(int)MeshKind.Cyl] = GenCylinder(12);
+        meshes[(int)MeshKind.Cone] = GenCone(12);
         meshes[(int)MeshKind.Ocean] = Raylib.GenMeshPlane(1, 1, 240, 240);
         meshes[(int)MeshKind.Tube] = GenTube(48);
+        OceanLo = Register(Raylib.GenMeshPlane(1, 1, 60, 60));
 
         world = Raylib.LoadShaderFromMemory(Shaders.WorldVS, Shaders.WorldFS);
         world.Locs[(int)ShaderLocationIndex.VertexInstanceTransform] = Raylib.GetShaderLocationAttrib(world, "instanceTransform");
@@ -112,6 +121,8 @@ public static unsafe class Renderer
         uRaysAmt = Raylib.GetShaderLocation(composite, "raysAmt");
         uAoAmt = Raylib.GetShaderLocation(composite, "aoAmt");
         uShadowTaps = Loc("shadowTaps");
+        uLowQ = Loc("lowQ");
+        uCLowQ = Raylib.GetShaderLocation(composite, "lowQ");
 
         ssaoSh = Raylib.LoadShaderFromMemory(Shaders.PostVS, Shaders.SsaoFS);
         uSsDepth = Raylib.GetShaderLocation(ssaoSh, "depthTex"); uSsProj = Raylib.GetShaderLocation(ssaoSh, "proj");
@@ -220,8 +231,10 @@ public static unsafe class Renderer
     {
         int sw = Math.Max(Raylib.GetScreenWidth(), 64), sh = Math.Max(Raylib.GetScreenHeight(), 64);
         int w = Math.Max(64, (int)(sw * RenderScale)), h = Math.Max(64, (int)(sh * RenderScale));
-        if (w != rtW || h != rtH || sceneRT.Id == 0)
+        bool wantHdr = !LowQ;
+        if (w != rtW || h != rtH || sceneRT.Id == 0 || wantHdr != targetsHdr)
         {
+            hdr = wantHdr; targetsHdr = wantHdr;
             foreach (var t in new[] { sceneRT, bloomA, bloomB, aoA, aoB, raysRT }) UnloadTarget(t);
             rtW = w; rtH = h; scrW = sw; scrH = sh;
             sceneRT = LoadTarget(rtW, rtH, true, hdr);
@@ -344,8 +357,10 @@ public static unsafe class Renderer
     {
         EnsureTargets();
         DrawCalls = 0;
+        VertsLastFrame = vertsAcc; vertsAcc = 0;
         RenderShadows();
         Raylib.SetShaderValue(world, uShadowOn, shadowSize > 0 ? 1f : 0f, ShaderUniformDataType.Float);
+        Raylib.SetShaderValue(world, uLowQ, LowQ ? 1f : 0f, ShaderUniformDataType.Float);
 
         lastCam = cam;
         Raylib.BeginTextureMode(sceneRT);
@@ -399,11 +414,14 @@ public static unsafe class Renderer
             bool twoSided = k == (int)MeshKind.Ocean || k == (int)MeshKind.Terrain;
             if (twoSided) Rlgl.DisableBackfaceCulling();
             Raylib.DrawMeshInstanced(meshes[k], worldMat, b.M, b.N);
+            vertsAcc += (long)meshes[k].VertexCount * b.N;
+            if (DumpBreakdown) Log.Write($"  mesh {k}: {b.N} instances x {meshes[k].VertexCount} verts = {(long)meshes[k].VertexCount * b.N / 1000}k");
             if (twoSided) Rlgl.EnableBackfaceCulling();
             DrawCalls++;
             b.N = 0;
         }
-        foreach (var s in skinned) { Raylib.DrawMeshInstanced(s.mesh, worldMat, new[] { s.m }, 1); DrawCalls++; }
+        foreach (var s in skinned) { Raylib.DrawMeshInstanced(s.mesh, worldMat, new[] { s.m }, 1); DrawCalls++; vertsAcc += s.mesh.VertexCount; if (DumpBreakdown) Log.Write($"  skinned: {s.mesh.VertexCount} verts"); }
+        DumpBreakdown = false;
         skinned.Clear();
 
         drawTransparent?.Invoke();
@@ -540,6 +558,7 @@ public static unsafe class Renderer
         Raylib.SetShaderValue(composite, uExpo, Exposure, ShaderUniformDataType.Float);
         Raylib.SetShaderValue(composite, uTint, Tint, ShaderUniformDataType.Vec3);
         Raylib.SetShaderValue(composite, uTexel, new Vector2(1f / rtW, 1f / rtH), ShaderUniformDataType.Vec2);
+        Raylib.SetShaderValue(composite, uCLowQ, LowQ ? 1f : 0f, ShaderUniformDataType.Float);
         Blit(sceneRT, rtW, rtH, Raylib.GetScreenWidth(), Raylib.GetScreenHeight());
         Raylib.EndShaderMode();
     }
@@ -557,6 +576,77 @@ public static unsafe class Renderer
         Rlgl.TexCoord2f(1, 0); Rlgl.Vertex3f(c.X + h, y, c.Z - h);
         Rlgl.End();
         Rlgl.SetTexture(0);
+    }
+
+    static Mesh FromLists(List<Vector3> v, List<Vector3> n, List<int> idx)
+    {
+        // make every triangle face along its vertex normals
+        for (int t = 0; t < idx.Count; t += 3)
+        {
+            var fn = Vector3.Cross(v[idx[t + 1]] - v[idx[t]], v[idx[t + 2]] - v[idx[t]]);
+            if (Vector3.Dot(fn, n[idx[t]] + n[idx[t + 1]] + n[idx[t + 2]]) < 0) (idx[t + 1], idx[t + 2]) = (idx[t + 2], idx[t + 1]);
+        }
+        var fv = new float[v.Count * 3]; var fnn = new float[v.Count * 3];
+        for (int i = 0; i < v.Count; i++) { fv[i * 3] = v[i].X; fv[i * 3 + 1] = v[i].Y; fv[i * 3 + 2] = v[i].Z; fnn[i * 3] = n[i].X; fnn[i * 3 + 1] = n[i].Y; fnn[i * 3 + 2] = n[i].Z; }
+        return BuildMesh(fv, fnn, new float[v.Count * 2], idx.Select(i => (ushort)i).ToArray());
+    }
+
+    static Mesh GenSphere(int rings, int segs)
+    {
+        var v = new List<Vector3>(); var n = new List<Vector3>(); var idx = new List<int>();
+        for (int r = 0; r <= rings; r++)
+        {
+            float phi = MathF.PI * r / rings;
+            for (int s = 0; s <= segs; s++)
+            {
+                float th = MathF.PI * 2 * s / segs;
+                var d = new Vector3(MathF.Sin(phi) * MathF.Cos(th), MathF.Cos(phi), MathF.Sin(phi) * MathF.Sin(th));
+                v.Add(d * 0.5f); n.Add(d);
+            }
+        }
+        for (int r = 0; r < rings; r++)
+            for (int s = 0; s < segs; s++)
+            {
+                int a = r * (segs + 1) + s, b = a + segs + 1;
+                idx.AddRange(new[] { a, b, a + 1, a + 1, b, b + 1 });
+            }
+        return FromLists(v, n, idx);
+    }
+
+    static Mesh GenCylinder(int seg)
+    {
+        var v = new List<Vector3>(); var n = new List<Vector3>(); var idx = new List<int>();
+        for (int i = 0; i <= seg; i++)
+        {
+            float a = MathF.PI * 2 * i / seg; var d = new Vector3(MathF.Cos(a), 0, MathF.Sin(a));
+            v.Add(d * 0.5f); n.Add(d); v.Add(d * 0.5f + Vector3.UnitY); n.Add(d);
+        }
+        for (int i = 0; i < seg; i++) { int a = i * 2; idx.AddRange(new[] { a, a + 1, a + 2, a + 1, a + 3, a + 2 }); }
+        foreach (float y in new[] { 0f, 1f })
+        {
+            var nn = y > 0 ? Vector3.UnitY : -Vector3.UnitY;
+            int c = v.Count; v.Add(new Vector3(0, y, 0)); n.Add(nn);
+            for (int i = 0; i <= seg; i++) { float a = MathF.PI * 2 * i / seg; v.Add(new Vector3(MathF.Cos(a) * 0.5f, y, MathF.Sin(a) * 0.5f)); n.Add(nn); }
+            for (int i = 0; i < seg; i++) idx.AddRange(new[] { c, c + 1 + i, c + 2 + i });
+        }
+        return FromLists(v, n, idx);
+    }
+
+    static Mesh GenCone(int seg)
+    {
+        var v = new List<Vector3>(); var n = new List<Vector3>(); var idx = new List<int>();
+        for (int i = 0; i <= seg; i++)
+        {
+            float a = MathF.PI * 2 * i / seg, am = MathF.PI * 2 * (i + 0.5f) / seg;
+            var d = new Vector3(MathF.Cos(a), 0, MathF.Sin(a));
+            v.Add(d * 0.5f); n.Add(Vector3.Normalize(new Vector3(d.X, 0.5f, d.Z)));
+            v.Add(Vector3.UnitY); n.Add(Vector3.Normalize(new Vector3(MathF.Cos(am), 0.5f, MathF.Sin(am))));
+        }
+        for (int i = 0; i < seg; i++) { int a = i * 2; idx.AddRange(new[] { a, a + 1, a + 2 }); }
+        int c = v.Count; v.Add(Vector3.Zero); n.Add(-Vector3.UnitY);
+        for (int i = 0; i <= seg; i++) { float a = MathF.PI * 2 * i / seg; v.Add(new Vector3(MathF.Cos(a) * 0.5f, 0, MathF.Sin(a) * 0.5f)); n.Add(-Vector3.UnitY); }
+        for (int i = 0; i < seg; i++) idx.AddRange(new[] { c, c + 1 + i, c + 2 + i });
+        return FromLists(v, n, idx);
     }
 
     static Mesh GenTube(int seg)

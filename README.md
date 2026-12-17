@@ -3,8 +3,14 @@
 A 3D kaiju destruction game for Windows. You are a 60–90 m titan in a 3 km megacity by the sea: tear it apart, fight the army, defeat rival titans and evolve.
 
 ## Install
-Download `LastTitanStanding-win-x64.zip` from **Releases**, unzip it and start `LastTitanStanding.exe`.
-Single standalone exe, nothing else to install.
+Download `LastTitanStanding-win-x64.zip` from **Releases**, unzip the **whole folder** and start `LastTitanStanding.exe`
+(keep `raylib.dll` and the `software` folder next to it). Nothing else to install. Needs Windows 10 or 11 (64-bit).
+
+- On first start the game tests your graphics in the background and picks a quality preset that suits your PC.
+- No compatible graphics driver (old onboard graphics, missing driver, virtual machine)? It switches to the bundled
+  Mesa software renderer by itself, so it still runs, just at lower quality.
+- If Windows shows "Windows protected your PC", click **More info → Run anyway** (the exe is not code-signed).
+- Start options: `--safe` (no MSAA/high-DPI), `--software` (force software graphics), `--reprobe` (re-test graphics).
 
 ## Controls
 | Key | Action |
@@ -60,4 +66,6 @@ Built with C# and [raylib-cs](https://github.com/raylib-cs/raylib-cs). Saves and
 ## Limits
 - Titans are sculpted procedurally, so they are stylised rather than hand-modelled.
 - Distant rival titans and the far skyline are not shadowed (shadows cover ~1.3 km around you).
-- Windows only.
+- Windows 10/11 only. Software graphics mode runs at reduced quality (about 30 FPS on a 6-core CPU).
+
+Third-party: Mesa 3D (MIT) in `software/`, see `software/NOTICE.txt`. `build.ps1` downloads and checksum-verifies it.

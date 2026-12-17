@@ -30,7 +30,12 @@ public static class TitanShapes
 {
     const int Version = 9;
     static readonly Dictionary<string, BipedSpec> cache = new();
-    public static int PlateMesh = -1, CrystalMesh = -1;
+    public static int PlateMesh = -1, PlateLo = -1, CrystalMesh = -1;
+    public static int Plate => Renderer.LowQ && PlateLo >= 0 ? PlateLo : PlateMesh;
+    /// <summary>Coarser titan meshes for the Potato preset and software rendering.</summary>
+    public static bool LowDetail;
+    public static string Lod => LowDetail ? "_lo" : "";
+    public static float CellMul => LowDetail ? 1.8f : 1f;
 
     static readonly Vector3 Ivory = new(0.78f, 0.74f, 0.64f);
     static readonly Vector3 MouthDark = new(0.18f, 0.06f, 0.06f);
@@ -43,7 +48,10 @@ public static class TitanShapes
         return s;
     }
 
-    static BipedSpec Build(TitanDef d)
+    /// <summary>CPU-only: computes and caches the baked mesh data without touching the GPU (safe on a worker thread).</summary>
+    public static void Prebake(TitanDef d) => Build(d, false);
+
+    static BipedSpec Build(TitanDef d, bool gpu = true)
     {
         var sp = new BipedSpec();
         float bulk = d.Bulk, tl = d.TailLen;
@@ -108,7 +116,8 @@ public static class TitanShapes
             }
         }
 
-        sp.Model = LoadOrBake(d, sp, () => Sculpt(d, sp));
+        if (gpu) sp.Model = LoadOrBake(d, sp, () => Sculpt(d, sp));
+        else LoadOrBakeData($"titan_{d.Id}{Lod}", () => MeshBaker.Bake(Sculpt(d, sp), 0.36f * CellMul, 1.6f));
         return sp;
     }
 
@@ -261,9 +270,22 @@ public static class TitanShapes
     static string CacheDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LastTitanStanding", "cache");
 
     public static SkinnedModel LoadOrBake(TitanDef d, BipedSpec sp, Func<MeshBaker.Model> sculpt)
-        => new SkinnedModel(LoadOrBakeData($"titan_{d.Id}", () => MeshBaker.Bake(sculpt(), 0.36f, 1.6f)), sp.Heads);
+        => new SkinnedModel(LoadOrBakeData($"titan_{d.Id}{Lod}", () => MeshBaker.Bake(sculpt(), 0.36f * CellMul, 1.6f)), sp.Heads);
 
     public static MeshBaker.Baked LoadOrBakeData(string name, Func<MeshBaker.Baked> bake)
+    {
+        if (mem.TryGetValue(name, out var hit)) return hit;
+        var result = LoadOrBakeFile(name, bake);
+        mem[name] = result;
+        Interlocked.Increment(ref BakedCount);
+        return result;
+    }
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, MeshBaker.Baked> mem = new();
+    public static int BakedCount;
+    public const int TotalBakes = 21;
+
+    static MeshBaker.Baked LoadOrBakeFile(string name, Func<MeshBaker.Baked> bake)
     {
         string file = Path.Combine(CacheDir, $"{name}_v{Version}.bin");
         try
@@ -304,9 +326,9 @@ public static class TitanShapes
     }
 
     /// <summary>Static props baked once at startup: dorsal plate and crystal.</summary>
-    public static void BakeProps()
+    public static void BakeProps(bool gpu = true)
     {
-        if (PlateMesh >= 0) return;
+        if (gpu && PlateMesh >= 0) return;
         // dorsal plate: a jagged, leaf-like blade standing on +Y, flat across X, pointing back along +Z
         var pm = new MeshBaker.Model { BumpScale = 0 };
         var flat = Quaternion.Identity;
@@ -315,8 +337,10 @@ public static class TitanShapes
         pm.Blade(0, new(0, 1.5f, 2.6f), new(0, 6.0f, 5.4f), 1.6f, 0.2f, 3.2f, flat, Vector3.One, 0.8f);
         pm.Blade(0, new(0, 4.5f, 1.0f), new(0, 8.0f, 4.0f), 1.0f, 0.15f, 3.2f, flat, Vector3.One, 0.6f);
         pm.Prepare();
-        var pb = LoadOrBakeData("plate", () => MeshBaker.Bake(pm, 0.22f, 1f));
-        PlateMesh = Renderer.Register(MeshBaker.ToMesh(pb));
+        var pb = LoadOrBakeData("plate", () => MeshBaker.Bake(pm, 0.3f, 1f));
+        if (gpu) PlateMesh = Renderer.Register(MeshBaker.ToMesh(pb));
+        var plo = LoadOrBakeData("plate_lo", () => MeshBaker.Bake(pm, 0.75f, 1f));
+        if (gpu) PlateLo = Renderer.Register(MeshBaker.ToMesh(plo));
 
         var cm = new MeshBaker.Model { BumpScale = 0 };
         cm.Cone(0, new(0, 0, 0), new(0, 10, 0), 1.6f, 0.15f, Vector3.One, 0.2f);
@@ -324,6 +348,6 @@ public static class TitanShapes
         cm.Cone(0, new(0, 0, 0), new(-0.9f, 5.0f, -0.8f), 0.9f, 0.1f, Vector3.One, 0.3f);
         cm.Prepare();
         var cb = LoadOrBakeData("crystal", () => MeshBaker.Bake(cm, 0.2f, 1f));
-        CrystalMesh = Renderer.Register(MeshBaker.ToMesh(cb));
+        if (gpu) CrystalMesh = Renderer.Register(MeshBaker.ToMesh(cb));
     }
 }

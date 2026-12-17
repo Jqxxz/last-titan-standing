@@ -374,8 +374,8 @@ public partial class PlayerTitan
             var col = Vector3.Lerp(d.Plate, glow * 1.2f, gk);
             var q = MX.Basis(up, dir);
             float sc = pl.Size * s * 0.62f;
-            Renderer.Add(TitanShapes.PlateMesh, MX.Compose(p - up * 1.4f * sc, q, new Vector3(sc)), col, Shaders.Plain, gk * 2.4f);
-            if (gk > 0.05f) Renderer.AddGlow(TitanShapes.PlateMesh, MX.Compose(p - up * 1.8f * sc, q, new Vector3(sc * 1.3f)), glow, gk * 0.4f);
+            Renderer.Add(TitanShapes.Plate, MX.Compose(p - up * 1.4f * sc, q, new Vector3(sc)), col, Shaders.Plain, gk * 2.4f);
+            if (gk > 0.05f) Renderer.AddGlow(TitanShapes.Plate, MX.Compose(p - up * 1.8f * sc, q, new Vector3(sc * 1.3f)), glow, gk * 0.4f);
         }
         if (glowBase > 0.1f || Raging) Renderer.AddLight(pose[B.Chest].Pos + Vector3.UnitY * 8 * s, 90 * s, glow * (Raging ? 1.2f : glowBase * 2.4f));
         if (St.FormIndex >= 3 && MX.Chance(0.5f)) Effects.GlowPuff(pose[B.Spine].Pos + MX.RUnit() * 16 * s, Vector3.UnitY * 12, 2.5f * s, ToColor(St.Glow), 0.8f);

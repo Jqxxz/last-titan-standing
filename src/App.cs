@@ -22,12 +22,13 @@ public static class App
     [STAThread]
     public static void Main(string[] args)
     {
+        if (args.Length >= 3 && args[0] == "--probe") Environment.Exit(Platform.RunProbe(args[1], args[2]));
         try { Run(args); }
         catch (Exception e)
         {
             Log.Write("FATAL: " + e);
             try { if (Raylib.IsWindowReady()) Raylib.CloseWindow(); } catch { }
-            if (auto == null) MessageBoxW(IntPtr.Zero, "Last Titan Standing hit an error and has to close.\n\n" + e.Message + "\n\nDetails were written to %LOCALAPPDATA%\\LastTitanStanding\\log.txt", "Last Titan Standing", 0x10);
+            if (auto == null) MessageBoxW(IntPtr.Zero, "Last Titan Standing ist auf einen Fehler gestoßen und muss beendet werden.\nBeim nächsten Start wird die Grafik automatisch neu geprüft.\n\n" + e.Message + "\n\nDetails: %LOCALAPPDATA%\\LastTitanStanding\\log.txt", "Last Titan Standing", 0x10);
             Environment.Exit(1);
         }
     }
@@ -54,18 +55,62 @@ public static class App
             int pi = Array.IndexOf(args, "--preset");
             if (pi >= 0 && pi + 1 < args.Length && int.TryParse(args[pi + 1], out int pv)) save.Settings.ApplyPreset(pv);
         }
+        Log.Write($"Start v{typeof(App).Assembly.GetName().Version} on {Environment.OSVersion}, {Environment.ProcessorCount} threads, {Environment.Is64BitOperatingSystem}");
+        GfxMode mode = args.Contains("--software") ? GfxMode.Software : args.Contains("--safe") ? GfxMode.Safe : Platform.Decide(args.Contains("--reprobe"));
+        Log.Write($"Graphics mode {mode}: {Platform.Renderer}");
+        if (mode == GfxMode.None) { Platform.Message(Platform.NoGraphicsText); return; }
+        if (mode == GfxMode.Software) Platform.EnableSoftwareGL();
         Raylib.SetTraceLogLevel(TraceLogLevel.Warning);
-        Raylib.SetConfigFlags(ConfigFlags.ResizableWindow | ConfigFlags.VSyncHint | ConfigFlags.Msaa4xHint | ConfigFlags.HighDpiWindow);
+        Raylib.SetConfigFlags(Platform.Flags(mode));
+        // keep the window inside the screen on small or scaled displays
         Raylib.InitWindow(1600, 900, "Last Titan Standing");
+        if (!Raylib.IsWindowReady()) { Log.Write("InitWindow failed after a successful probe"); Platform.MarkCleanExit(); Platform.Message(Platform.NoGraphicsText); return; }
+        int mon = Raylib.GetCurrentMonitor();
+        int mw = Raylib.GetMonitorWidth(mon), mh = Raylib.GetMonitorHeight(mon);
+        if (mw > 0 && mh > 0 && (mw < 1700 || mh < 1000))
+        {
+            int ww = Math.Max(960, (int)(mw * 0.85f)), wh = Math.Max(540, (int)(mh * 0.85f));
+            Raylib.SetWindowSize(ww, wh);
+            Raylib.SetWindowPosition((mw - ww) / 2, (mh - wh) / 2);
+        }
         Raylib.SetWindowMinSize(960, 540);
+        Platform.MarkRunning();
+        string glInfo = $"{Platform.GlString(0x1F00)} | {Platform.GlString(0x1F01)} | {Platform.GlString(0x1F02)}";
+        Log.Write("OpenGL: " + glInfo);
+        // first start, new graphics mode, or a crash last time: pick settings that suit this PC
+        if (auto == null && (!save.Settings.AutoConfigured || Platform.ModeChanged || Platform.PreviousRunCrashed))
+        {
+            int suggested = Platform.SuggestPreset(glInfo, mode);
+            if (Platform.PreviousRunCrashed && save.Settings.AutoConfigured) suggested = Math.Min(suggested, Math.Max(0, save.Settings.Preset - 1));
+            save.Settings.ApplyPreset(suggested);
+            save.Settings.AutoConfigured = true;
+            save.Save();
+            Log.Write($"Auto graphics preset: {Settings.PresetNames[suggested]}");
+        }
         Raylib.SetExitKey(KeyboardKey.Null);
         SetIcon();
-        Raylib.InitAudioDevice();
+        try { Raylib.InitAudioDevice(); } catch (Exception e) { Log.Write("Audio init failed: " + e.Message); }
 
         Ui.Init();
         DrawLoading("AWAKENING THE TITAN...");
         Renderer.Init();
-        DrawLoading("SCULPTING TITANS (first start takes a moment)...");
+        TitanShapes.LowDetail = save.Settings.Preset == 0 || mode == GfxMode.Software;
+        var prebake = Task.Run(() =>
+        {
+            TitanShapes.BakeProps(false);
+            Meshes.Prebake();
+            foreach (var td in Progression.Titans) TitanShapes.Prebake(td);
+            QuadSpec.Prebake(EnemyTitan.Skarrgoth); QuadSpec.Prebake(EnemyTitan.Kronaxis);
+        });
+        var loadClock = System.Diagnostics.Stopwatch.StartNew();
+        while (!prebake.IsCompleted)
+        {
+            if (Raylib.WindowShouldClose()) { Platform.MarkCleanExit(); Environment.Exit(0); }
+            int pct = Math.Min(99, TitanShapes.BakedCount * 100 / TitanShapes.TotalBakes);
+            DrawLoading($"SCULPTING TITANS  {pct}%", loadClock.Elapsed.TotalSeconds > 4 ? "First start only - models are built once and then saved." : null, pct / 100f);
+        }
+        prebake.GetAwaiter().GetResult();
+        DrawLoading("PREPARING...");
         TitanShapes.BakeProps();
         Meshes.Init();
         foreach (var td in Progression.Titans) TitanShapes.Get(td);
@@ -93,7 +138,8 @@ public static class App
             GameInput.EndFrame();
         }
         save.Save();
-        Raylib.CloseAudioDevice();
+        Platform.MarkCleanExit();
+        if (Raylib.IsAudioDeviceReady()) Raylib.CloseAudioDevice();
         Raylib.CloseWindow();
     }
 
@@ -111,13 +157,20 @@ public static class App
         catch (Exception e) { Log.Write("Icon: " + e.Message); }
     }
 
-    static void DrawLoading(string msg)
+    static void DrawLoading(string msg, string sub = null, float progress = -1)
     {
         Raylib.BeginDrawing();
         Raylib.ClearBackground(Ui.Bg);
         float u = Ui.U;
         Ui.GlowTxt("LAST TITAN STANDING", Ui.W / 2f, Ui.H * 0.4f, 90 * u, Color.White, Ui.Accent, 1);
         Ui.Txt(msg, Ui.W / 2f, Ui.H * 0.4f + 110 * u, 24 * u, Ui.Dim, 1);
+        if (progress >= 0)
+        {
+            float bw = 520 * u;
+            Ui.Bar(Ui.W / 2f - bw / 2, Ui.H * 0.4f + 150 * u, bw, 8 * u, progress, Ui.Accent);
+        }
+        if (sub != null) Ui.Txt(sub, Ui.W / 2f, Ui.H * 0.4f + 175 * u, 18 * u, Ui.Dim, 1);
+        if (Platform.Mode == GfxMode.Software) Ui.Txt("Software graphics mode (no compatible graphics driver found)", Ui.W / 2f, Ui.H - 40 * u, 18 * u, Ui.Gold, 1);
         Raylib.EndDrawing();
     }
 
@@ -136,7 +189,17 @@ public static class App
         bool ultra = s.Preset == 4 || s.RenderScale > 1.1f;
         Renderer.SSAOSamples = s.Quality == 2 ? (ultra ? 16 : 12) : 8;
         Renderer.ShadowTaps = s.Shadows switch { 1 => 4, 2 => 8, _ => ultra ? 16 : 12 };
-        Renderer.MaxLights = s.Quality switch { 0 => 8, 1 => 16, _ => 24 };
+        Renderer.LowQ = s.Preset == 0 || Platform.Mode == GfxMode.Software;
+        if (Platform.Mode == GfxMode.Software)
+        {
+            // CPU-only rendering: keep the image small and the city close
+            Renderer.RenderScale = MathF.Min(Renderer.RenderScale, 0.42f);
+            Renderer.DrawDist = MathF.Min(Renderer.DrawDist, 0.32f);
+            Renderer.ShadowQuality = 0; Renderer.SSAOOn = false; Renderer.GodRaysOn = false;
+        }
+        Renderer.MaxLights = Renderer.LowQ ? 4 : s.Quality switch { 0 => 8, 1 => 16, _ => 24 };
+        Effects.MaxActive = Renderer.LowQ ? 1400 : 6000;
+        Renderer.FogDen = Renderer.LowQ ? 0.0007f : 0.00042f;
         int refresh = Math.Clamp(Raylib.GetMonitorRefreshRate(Raylib.GetCurrentMonitor()), 60, 240);
         Raylib.SetTargetFPS(s.FpsCap > 0 ? s.FpsCap : refresh);
         bool isFs = Raylib.IsWindowState(ConfigFlags.BorderlessWindowMode);
@@ -190,12 +253,18 @@ public static class App
             case Screen.Playing:
                 if (GameInput.Pressed(Act.Pause) && screenT > 0.1f) { Go(Screen.Paused); Sfx.Loop(Snd.BreathLoop, 0, false); Sfx.Loop(Snd.BreathLoop, 1, false); for (int i = 0; i < 4; i++) Sfx.Loop(Snd.Heli, i, false); break; }
                 if (CameraRig.InCinematic && (Raylib.IsKeyPressed(KeyboardKey.Space) || Raylib.IsKeyPressed(KeyboardKey.Enter)) && game.Boss?.State != EnemyTitan.St.Emerge) CameraRig.EndCinematic();
+                long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 game.Update(dt, save.Settings);
+                long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
                 RenderWorld(game);
+                long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
                 Raylib.BeginDrawing();
                 Renderer.PostProcessToScreen(t);
                 Hud.Draw(game, dt, save.Settings.ShowFps);
+                long t3 = System.Diagnostics.Stopwatch.GetTimestamp();
                 EndDraw();
+                long t4 = System.Diagnostics.Stopwatch.GetTimestamp();
+                Prof[0] += t1 - t0; Prof[1] += t2 - t1; Prof[2] += t3 - t2; Prof[3] += t4 - t3; ProfN++;
                 if (game.Over) { lastEp = game.Bank(); Sfx.StopAll(); Go(Screen.GameOver); }
                 break;
 
@@ -233,6 +302,8 @@ public static class App
         }
     }
 
+    public static readonly long[] Prof = new long[4];
+    public static int ProfN;
     static void RenderWorld(GameSession g) => g.Render();
 
     static void MenuWorld(float dt)
@@ -273,7 +344,7 @@ public static class App
         Ui.Txt($"EVOLUTION POINTS  {save.EvolutionPoints}", x, by, 24 * u, Ui.Gold);
         Ui.Txt($"BEST  {save.BestScore:N0}     CAREER  {save.CareerScore:N0}     TITANS SLAIN  {save.TitansDefeated}", x, by + 32 * u, 20 * u, Ui.Dim);
         if (lastEp > 0 && screenT < 8) Ui.Txt($"+{lastEp} EP earned last run", x, by - 34 * u, 22 * u, Ui.A(Ui.Cyan, MX.Sat(8 - screenT)));
-        Ui.Txt("v1.2", Ui.W - 20 * u, Ui.H - 34 * u, 18 * u, Ui.Dim, 2);
+        Ui.Txt("v1.3", Ui.W - 20 * u, Ui.H - 34 * u, 18 * u, Ui.Dim, 2);
     }
 
     static void Header(string title, string sub)

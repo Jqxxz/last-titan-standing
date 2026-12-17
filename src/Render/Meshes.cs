@@ -6,9 +6,11 @@ namespace LastTitan;
 /// Vertex colours are multipliers on the instance colour (1 = instance colour, dark = tyres/glass).</summary>
 public static class Meshes
 {
-    public static int Car, CarLo, Tree, TreeLo, Pine, TankHull, TankTurret, Heli, Jet, Debris;
+    public static int Car, CarLo, Tree, TreeLo, TreeVLo, Pine, PineLo, TankHull, TankTurret, Heli, Jet, Debris;
 
     static readonly Vector3 W = Vector3.One, Dark = new(0.12f), Glass = new(0.22f, 0.26f, 0.32f), Trunk = new(0.3f, 0.2f, 0.13f), Leaf = new(0.15f, 0.27f, 0.11f), Needle = new(0.1f, 0.19f, 0.09f);
+
+    static bool upload = true;
 
     static int Bake(string name, float cell, Action<MeshBaker.Model> sculpt)
     {
@@ -19,8 +21,11 @@ public static class Meshes
             m.Prepare();
             return MeshBaker.Bake(m, cell, 1f);
         });
-        return Renderer.Register(MeshBaker.ToMesh(data));
+        return upload ? Renderer.Register(MeshBaker.ToMesh(data)) : -1;
     }
+
+    /// <summary>CPU-only prebake of all prop meshes (worker thread).</summary>
+    public static void Prebake() { upload = false; try { Init(); } finally { upload = true; } }
 
     public static void Init()
     {
@@ -49,14 +54,17 @@ public static class Meshes
         }
         Tree = Bake("tree", 0.28f, TreeShape);
         TreeLo = Bake("tree_lo", 0.7f, TreeShape);
+        TreeVLo = Bake("tree_vlo", 1.4f, TreeShape);
 
-        Pine = Bake("pine", 0.45f, m =>
+        void PineShape(MeshBaker.Model m)
         {
             m.Cone(0, new(0, -1, 0), new(0, 5, 0), 0.7f, 0.5f, Trunk, 0.2f, 0);
             m.Cone(0, new(0, 3, 0), new(0, 9.5f, 0), 4.2f, 1.4f, Needle, 0.4f, 0);
             m.Cone(0, new(0, 8, 0), new(0, 13.5f, 0), 3.2f, 0.9f, Needle * 1.05f, 0.4f, 0);
             m.Cone(0, new(0, 12, 0), new(0, 18f, 0), 2.1f, 0.1f, Needle * 1.1f, 0.4f, 0);
-        });
+        }
+        Pine = Bake("pine", 0.45f, PineShape);
+        PineLo = Bake("pine_lo", 1.1f, PineShape);
 
         TankHull = Bake("tank_hull", 0.16f, m =>
         {

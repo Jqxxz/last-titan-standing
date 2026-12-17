@@ -92,9 +92,11 @@ public static class World
         return Vector3.Normalize(new Vector3(Height(x - e, z) - Height(x + e, z), 2 * e, Height(x, z - e) - Height(x, z + e)));
     }
 
-    static Mesh BuildTerrain()
+    static int terrainLo = -1;
+
+    static Mesh BuildTerrain(int n = 250)
     {
-        int n = 250; float size = MapHalf * 2, step = size / n, o = -MapHalf;
+        float size = MapHalf * 2, step = size / n, o = -MapHalf;
         int vc = (n + 1) * (n + 1);
         var v = new float[vc * 3]; var nr = new float[vc * 3]; var uv = new float[vc * 2];
         for (int j = 0; j <= n; j++)
@@ -147,7 +149,7 @@ public static class World
     {
         rng = new Random(seed);
         Buildings.Clear(); Props.Clear(); rubble.Clear(); scorches.Clear(); statics.Clear();
-        if (Renderer.TerrainMissing) Renderer.SetTerrain(BuildTerrain());
+        if (Renderer.TerrainMissing) { Renderer.SetTerrain(BuildTerrain()); terrainLo = Renderer.Register(BuildTerrain(90)); }
 
         int parkA = 13, parkB = 9; // a big central park spanning 2x2 blocks
         for (int bx = 0; bx < Lines - 1; bx++)
@@ -713,8 +715,11 @@ public static class World
 
     public static void Submit(Vector3 cam, Vector3 camFwd, float time)
     {
-        Renderer.Add(MeshKind.Terrain, Matrix4x4.Identity, Vector3.One, Shaders.Ground);
-        Renderer.Add(MeshKind.Ocean, MX.Box(new Vector3(cam.X, WaterLevel, cam.Z), new Vector3(12000, 1, 12000)), new Vector3(1), Shaders.Water);
+        if (Renderer.LowQ && terrainLo >= 0) Renderer.Add(terrainLo, Matrix4x4.Identity, Vector3.One, Shaders.Ground);
+        else Renderer.Add(MeshKind.Terrain, Matrix4x4.Identity, Vector3.One, Shaders.Ground);
+        var oceanM = MX.Box(new Vector3(cam.X, WaterLevel, cam.Z), new Vector3(12000, 1, 12000));
+        if (Renderer.LowQ) Renderer.Add(Renderer.OceanLo, oceanM, new Vector3(1), Shaders.Water);
+        else Renderer.Add(MeshKind.Ocean, oceanM, new Vector3(1), Shaders.Water);
 
         foreach (var s in statics)
             if (Vector3.DistanceSquared(s.pos, cam) < 3200f * 3200f * Renderer.DrawDist * Renderer.DrawDist) Renderer.Box(s.pos, s.size, s.col, s.type);
@@ -736,9 +741,9 @@ public static class World
                 if (b.Roof == 9) { LatticeTowerDraw(b, time, blink); continue; }
                 Renderer.Box(center, new Vector3(b.W, b.H, b.D), b.Col, b.Mat, 0, b.Seed);
                 var top = b.Pos + Vector3.UnitY * b.H;
-                if (b.Mat == Shaders.Building && dist < 2600)
+                if (b.Mat == Shaders.Building && dist < (Renderer.LowQ ? 450 : 2600))
                     Renderer.Box(top + Vector3.UnitY * 0.6f, new Vector3(b.W + 0.6f, 1.2f, b.D + 0.6f), b.Col * 0.55f, Shaders.Concrete);
-                if (dist < 3000) Roof(b, top, dist, time, blink);
+                if (dist < (Renderer.LowQ ? 700 : 3000)) Roof(b, top, dist, time, blink);
             }
             else
             {
@@ -768,7 +773,8 @@ public static class World
             if (!p.Alive) continue;
             var to = p.Pos - cam;
             float d2 = to.LengthSquared();
-            float maxD = (p.Kind == 4 ? 4200 : p.Kind == 1 ? 1700 : p.Kind == 2 ? 800 : 1100) * Renderer.DrawDist;
+            float maxD = (p.Kind == 4 ? 4200 : p.Kind == 1 ? 1300 : p.Kind == 2 ? 700 : 1000) * Renderer.DrawDist;
+            if (Renderer.LowQ && (p.Kind == 2 || p.Kind == 4 && d2 > 900f * 900f || p.Kind == 1 && d2 > 450f * 450f)) continue;
             if (d2 > maxD * maxD) continue;
             if (d2 > 3600 && Vector3.Dot(to, camFwd) < 0) continue;
             DrawProp(p, d2);
@@ -888,8 +894,8 @@ public static class World
         switch (p.Kind)
         {
             case 0:
-                Renderer.Add(d2 < 450 * 450 ? Meshes.Car : Meshes.CarLo, MX.BoxYaw(p.Pos, p.Yaw, Vector3.One), p.Col, Shaders.Metal);
-                if (d2 < 700 * 700)
+                Renderer.Add(d2 < 220 * 220 && !Renderer.LowQ ? Meshes.Car : Meshes.CarLo, MX.BoxYaw(p.Pos, p.Yaw, Vector3.One), p.Col, Shaders.Metal);
+                if (d2 < 500 * 500 && !Renderer.LowQ)
                 {
                     var f = MX.Fwd(p.Yaw); var r = MX.Right(p.Yaw);
                     Renderer.Box(p.Pos + Vector3.UnitY * 0.8f + f * 2.3f + r * 0.65f, new Vector3(0.35f), new Vector3(1f, 0.95f, 0.85f), Shaders.Emissive, 3f);
@@ -902,7 +908,7 @@ public static class World
                 Renderer.BoxYaw(p.Pos + Vector3.UnitY * 2.3f, p.Yaw, new Vector3(2.55f, 1.0f, 10f), new Vector3(0.9f, 0.9f, 0.7f), Shaders.Emissive, 1.2f);
                 break;
             case 1:
-                Renderer.Add(d2 < 500 * 500 ? Meshes.Tree : Meshes.TreeLo, MX.Compose(p.Pos, MX.YawQ(p.Pos.X * 0.37f), new Vector3(p.R / 3.2f, p.H / 11f, p.R / 3.2f)), Tint(p.Col, new Vector3(0.15f, 0.27f, 0.11f)), Shaders.Foliage);
+                Renderer.Add(Renderer.LowQ ? Meshes.TreeVLo : d2 < 260 * 260 ? Meshes.Tree : Meshes.TreeLo, MX.Compose(p.Pos, MX.YawQ(p.Pos.X * 0.37f), new Vector3(p.R / 3.2f, p.H / 11f, p.R / 3.2f)), Tint(p.Col, new Vector3(0.15f, 0.27f, 0.11f)), Shaders.Foliage);
                 break;
             case 2:
                 Renderer.Limb(MeshKind.Cyl, p.Pos, p.Pos + Vector3.UnitY * p.H, 0.18f, new Vector3(0.18f), Shaders.Metal);
@@ -912,7 +918,7 @@ public static class World
                 Renderer.BoxYaw(p.Pos + Vector3.UnitY * 1.4f, p.Yaw, new Vector3(2.6f, 2.7f, 12f), p.Col, Shaders.Metal);
                 break;
             case 4:
-                Renderer.Add(Meshes.Pine, MX.Compose(p.Pos, MX.YawQ(p.Pos.Z * 0.31f), new Vector3(p.R / 4f, p.H / 18f, p.R / 4f)), Tint(p.Col, new Vector3(0.1f, 0.19f, 0.09f)), Shaders.Foliage);
+                Renderer.Add(d2 < 700 * 700 && !Renderer.LowQ ? Meshes.Pine : Meshes.PineLo, MX.Compose(p.Pos, MX.YawQ(p.Pos.Z * 0.31f), new Vector3(p.R / 4f, p.H / 18f, p.R / 4f)), Tint(p.Col, new Vector3(0.1f, 0.19f, 0.09f)), Shaders.Foliage);
                 break;
         }
     }

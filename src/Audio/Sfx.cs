@@ -25,6 +25,7 @@ public static class Sfx
 
     public static void Init()
     {
+        if (!Raylib.IsAudioDeviceReady()) { Log.Write("No audio device - running without sound"); return; }
         try
         {
             Make(Snd.Roar, Roar(3.4f, 1f, false), 3);

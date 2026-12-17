@@ -26,7 +26,8 @@ void main(){
     M[0][3] = 0.0; M[1][3] = 0.0; M[2][3] = 0.0; M[3][3] = 1.0;
     vec4 wp = M * vec4(vertexPosition, 1.0);
     int type = int(vData.y + 0.5);
-    vec3 n = normalize(transpose(inverse(mat3(M))) * vertexNormal);
+    mat3 m3 = mat3(M);
+    vec3 n = normalize(mat3(cross(m3[1], m3[2]), cross(m3[2], m3[0]), cross(m3[0], m3[1])) * vertexNormal);
     if (type == 5) {
         float t = time; vec2 p = wp.xz;
         float a1 = p.x*0.021 + t*0.9, a2 = p.y*0.017 - t*0.7, a3 = (p.x+p.y)*0.045 + t*1.7, a4 = (p.x-p.y*0.6)*0.08 + t*2.3;
@@ -81,11 +82,13 @@ uniform mat4 lightVP;
 uniform float shadowOn;
 uniform float shadowTexel;
 uniform int shadowTaps;
+uniform float lowQ;
 const float PI = 3.14159265;
 
 float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float hash3(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float noise(vec3 p){
+    if (lowQ > 0.5) return 0.5;
     vec3 i = floor(p); vec3 f = fract(p); f = f*f*(3.0-2.0*f);
     float a = mix(mix(hash3(i), hash3(i+vec3(1,0,0)), f.x), mix(hash3(i+vec3(0,1,0)), hash3(i+vec3(1,1,0)), f.x), f.y);
     float b = mix(mix(hash3(i+vec3(0,0,1)), hash3(i+vec3(1,0,1)), f.x), mix(hash3(i+vec3(0,1,1)), hash3(i+vec3(1,1,1)), f.x), f.y);
@@ -114,6 +117,7 @@ vec3 skyColor(vec3 d){
     vec3 c = skyLite(d);
     float s = max(dot(d, sunDir), 0.0);
     c += sunCol * pow(s, 900.0) * 9.0;
+    if (lowQ > 0.5) return c;
     float az = atan(d.z, d.x) - 0.33;
     float w = 0.42;
     float prof = max(0.0, 1.0 - abs(az) / w);
@@ -330,6 +334,23 @@ void main(){
     }
 
     float ao = (type == 6 || type == 3) ? 1.0 : mix(0.5, 1.0, smoothstep(0.0, 16.0, fragPos.y));
+    if (lowQ > 0.5) {
+        // lightweight lighting for weak GPUs and software rendering
+        float ndl0 = max(dot(N, sunDir), 0.0);
+        vec3 hh = normalize(sunDir + V);
+        vec3 c0 = albedo * (sunCol * ndl0 + mix(groundAmb, skyAmb, N.y * 0.5 + 0.5) * 1.4 * ao);
+        c0 += sunCol * pow(max(dot(N, hh), 0.0), mix(16.0, 90.0, 1.0 - rough)) * (1.0 - rough) * 0.6 * ndl0;
+        c0 += glassK * mix(fogC, skyAmb * 2.0, 0.5) * 0.35;
+        for (int i = 0; i < lCount; i++) {
+            vec3 L = lPos[i].xyz - fragPos; float d = length(L);
+            float att = pow(clamp(1.0 - d / lPos[i].w, 0.0, 1.0), 2.0);
+            c0 += albedo * lCol[i].rgb * att;
+        }
+        c0 += emissive + base * emi + rimK * pow(1.0 - max(dot(N, V), 0.0), 3.0) * skyAmb;
+        float fo0 = 1.0 - exp(-pow(dist * fogDen, 1.2));
+        finalColor = vec4(mix(c0, fogC, clamp(fo0, 0.0, 1.0)), 1.0);
+        return;
+    }
     vec3 F0 = mix(vec3(0.04), albedo, metal);
     float NdV = max(dot(N, V), 1e-3);
 
@@ -510,6 +531,7 @@ uniform float saturation;
 uniform float exposure;
 uniform vec3 tint;
 uniform vec2 texel;
+uniform float lowQ;
 out vec4 finalColor;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 vec3 tm(vec3 x){ x *= exposure; return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
@@ -538,7 +560,7 @@ void main(){
     vec2 cc = uv - 0.5;
     float r2 = dot(cc, cc);
     vec2 off = cc * aberration * (0.004 + r2 * 0.02);
-    vec3 c = fxaa(uv);
+    vec3 c = lowQ > 0.5 ? texture(texture0, uv).rgb : fxaa(uv);
     if (aberration > 0.01) {
         c.r = mix(c.r, texture(texture0, uv + off).r, 0.85);
         c.b = mix(c.b, texture(texture0, uv - off).b, 0.85);

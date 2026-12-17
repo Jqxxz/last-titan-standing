@@ -12,6 +12,7 @@ public class AutoTest
     readonly List<(float at, string name, Action act)> steps = new();
     readonly List<float> frameTimes = new();
     long scoreAtBoss;
+    long vertSum; int vertN;
 
     public AutoTest(string dir, bool bosses = false, bool preview = false)
     {
@@ -33,6 +34,7 @@ public class AutoTest
         Shot(11f, "05_game_start");
         At(11.2f, "walk", () => { GameInput.ScriptSet(Act.Forward, true); GameInput.ScriptLook = new Vector2(3, 0); });
         Shot(14f, "06_walking");
+        At(14.1f, "breakdown", () => Renderer.DumpBreakdown = true);
         At(15f, "stopwalk", () => { GameInput.ScriptSet(Act.Forward, false); GameInput.ScriptLook = Vector2.Zero; });
         for (int i = 0; i < 3; i++)
         {
@@ -204,7 +206,7 @@ public class AutoTest
             GC.Collect(2, GCCollectionMode.Forced, true, true);
             GC.WaitForPendingFinalizers();
         }
-        if (App.CurrentScreen == Screen.Playing) frameTimes.Add(Raylib.GetFrameTime());
+        if (App.CurrentScreen == Screen.Playing) { frameTimes.Add(Raylib.GetFrameTime()); vertSum += Renderer.VertsLastFrame; vertN++; }
         steps.Sort((a, b) => a.at.CompareTo(b.at));
         while (idx < steps.Count && steps[idx].at <= t)
         {
@@ -223,6 +225,8 @@ public class AutoTest
         float avg = ft.Average();
         float p95 = ft[(int)(ft.Count * 0.95f)];
         Log.Write($"PERF frames={ft.Count} avgFps={1 / avg:0.0} p95FrameMs={p95 * 1000:0.0} worstMs={ft[^1] * 1000:0.0}");
+        if (vertN > 0) Log.Write($"GEOMETRY avg {vertSum / vertN / 1000}k vertices per frame");
+        if (App.ProfN > 0) { double f = 1000.0 / System.Diagnostics.Stopwatch.Frequency / App.ProfN; Log.Write($"FRAME ms: update {App.Prof[0] * f:0.0}  scene {App.Prof[1] * f:0.0}  post+hud {App.Prof[2] * f:0.0}  present {App.Prof[3] * f:0.0}"); }
         Log.Write($"WORLD buildings={World.Buildings.Count} standing={World.BuildingsStanding} props={World.Props.Count}");
     }
 }

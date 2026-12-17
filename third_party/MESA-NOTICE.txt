@@ -1,0 +1,20 @@
+Software renderer (folder "software")
+=====================================
+opengl32.dll and libgallium_wgl.dll are an unmodified build of Mesa 3D 26.3.1
+(llvmpipe software OpenGL), taken from https://github.com/pal1000/mesa-dist-win
+release 26.3.1, file mesa3d-26.3.1-release-msvc.7z
+(SHA-256 64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1).
+
+The game only loads them when the PC's own graphics driver cannot run the game.
+
+Mesa is licensed under the MIT license (https://docs.mesa3d.org/license.html):
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this
+  software and associated documentation files (the "Software"), to deal in the Software
+  without restriction, including without limitation the rights to use, copy, modify, merge,
+  publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons
+  to whom the Software is furnished to do so, subject to the following conditions: The above
+  copyright notice and this permission notice shall be included in all copies or substantial
+  portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+
+llvmpipe statically includes LLVM, licensed under the Apache License v2.0 with LLVM
+Exceptions (https://llvm.org/LICENSE.txt).
