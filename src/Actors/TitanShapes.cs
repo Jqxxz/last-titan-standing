@@ -28,7 +28,7 @@ public class BipedSpec
 
 public static class TitanShapes
 {
-    const int Version = 10;
+    const int Version = 12;
     static readonly Dictionary<string, BipedSpec> cache = new();
     public static int PlateMesh = -1, PlateLo = -1, CrystalMesh = -1;
     public static int Plate => Renderer.LowQ && PlateLo >= 0 ? PlateLo : PlateMesh;
@@ -59,13 +59,13 @@ public static class TitanShapes
         float neckX = volt ? 2.5f : 0;
         var H = sp.Heads;
         H[B.Hips] = new(0, 24, 0);
-        H[B.Spine] = new(0, 29, 2);
-        H[B.Chest] = new(0, 35, 5);
-        H[B.Neck] = new(0, 39.5f, 7);
-        H[B.Head] = new(0, 47.5f + neckX, 14 + neckX * 0.8f);
-        H[B.Jaw] = new(0, 46.4f + neckX, 15.6f + neckX * 0.8f);
-        H[B.LUp] = new(9.0f * bulk, 37.5f, 6); H[B.LFore] = new(12.6f * bulk, 30.0f, 9.5f); H[B.LHand] = new(13.0f * bulk, 29.0f, 17.5f);
-        H[B.RUp] = new(-9.0f * bulk, 37.5f, 6); H[B.RFore] = new(-12.6f * bulk, 30.0f, 9.5f); H[B.RHand] = new(-13.0f * bulk, 29.0f, 17.5f);
+        H[B.Spine] = new(0, 30, 1.6f);
+        H[B.Chest] = new(0, 37, 3.6f);
+        H[B.Neck] = new(0, 42.5f, 5.6f);
+        H[B.Head] = new(0, 51.5f + neckX, 11.5f + neckX * 0.8f);
+        H[B.Jaw] = new(0, 50.2f + neckX, 13.2f + neckX * 0.8f);
+        H[B.LUp] = new(8.4f * bulk, 39.0f, 5.4f); H[B.LFore] = new(11.6f * bulk, 31.5f, 9.0f); H[B.LHand] = new(12.0f * bulk, 30.0f, 16.5f);
+        H[B.RUp] = new(-8.4f * bulk, 39.0f, 5.4f); H[B.RFore] = new(-11.6f * bulk, 31.5f, 9.0f); H[B.RHand] = new(-12.0f * bulk, 30.0f, 16.5f);
         H[B.LThigh] = new(8.2f * bulk, 22.5f, 0); H[B.LShin] = new(9.2f * bulk, 12.8f, 4.8f); H[B.LFoot] = new(9.2f * bulk, 3.4f, -0.6f);
         H[B.RThigh] = new(-8.2f * bulk, 22.5f, 0); H[B.RShin] = new(-9.2f * bulk, 12.8f, 4.8f); H[B.RFoot] = new(-9.2f * bulk, 3.4f, -0.6f);
         for (int i = 0; i < B.TailN; i++) H[B.Tail0 + i] = TailJoint(i, tl);
@@ -76,17 +76,17 @@ public static class TitanShapes
         sp.ForeArmLen = (H[B.LHand] - H[B.LFore]).Length();
 
         var head = H[B.Head];
-        sp.Eyes[0] = head + new Vector3(2.55f, 1.15f, 4.25f);
-        sp.Eyes[1] = head + new Vector3(-2.55f, 1.15f, 4.25f);
-        sp.Mouth = head + new Vector3(0, -1.4f, 10.5f);
+        sp.Eyes[0] = head + new Vector3(2.75f, 1.0f, 4.1f);
+        sp.Eyes[1] = head + new Vector3(-2.75f, 1.0f, 4.1f);
+        sp.Mouth = head + new Vector3(0, -1.5f, 11f);
 
         // dorsal plates: neck -> back -> tail, three rows
         void Plate(int bone, Vector3 p, Vector3 up, Vector3 dir, float size, float order)
             => sp.Plates.Add(new PlateSpot { Bone = bone, Pos = p, Up = Vector3.Normalize(up), Dir = Vector3.Normalize(dir), Size = size * d.PlateSize, Order = order });
         var spine = new (int bone, Vector3 p, float size)[]
         {
-            (B.Neck, new(0, 43.5f + neckX * 0.5f, 6.6f), 0.75f), (B.Neck, new(0, 41.5f, 4.2f), 0.95f), (B.Chest, new(0, 39.0f, 1.6f), 1.15f),
-            (B.Chest, new(0, 36.5f, -0.8f), 1.3f), (B.Spine, new(0, 33.0f, -3.2f), 1.35f), (B.Spine, new(0, 29.5f, -5.3f), 1.3f),
+            (B.Neck, new(0, 47.8f + neckX * 0.5f, 2.9f), 0.8f), (B.Neck, new(0, 44.8f, 0.6f), 1.0f), (B.Chest, new(0, 41.2f, -1.6f), 1.2f),
+            (B.Chest, new(0, 37.4f, -3.4f), 1.35f), (B.Spine, new(0, 33.4f, -5.2f), 1.4f), (B.Spine, new(0, 29.6f, -6.6f), 1.3f),
             (B.Hips, new(0, 26.5f, -7.0f), 1.15f),
         };
         for (int i = 0; i < spine.Length; i++)
@@ -141,38 +141,39 @@ public static class TitanShapes
         var Q0 = Quaternion.Identity;
 
         // ---- torso ----
-        m.Ellipsoid(B.Hips, new(0, 23.5f, -1.6f), new(7.6f * bk, 8.0f, 9.6f), S, 2f);
-        m.Ellipsoid(B.Spine, new(0, 29.6f, 2.4f), new(8.0f * bk, 9.4f, 8.2f), S, 3f);
-        m.Ellipsoid(B.Chest, new(0, 35.8f, 5.2f), new(10.0f * bk, 7.6f, 7.6f), S, 3f);
-        m.Ellipsoid(B.Chest, new(4.0f * bk, 34.2f, 9.6f), new(4.4f, 4.6f, 3.0f), S, 2.5f);
-        m.Ellipsoid(B.Chest, new(-4.0f * bk, 34.2f, 9.6f), new(4.4f, 4.6f, 3.0f), S, 2.5f);
-        m.Ellipsoid(B.Spine, new(0, 28.6f, 9.6f), new(5.8f * bk, 9.6f, 2.4f), Bl, 1.6f, null, 0.4f);   // belly plates
+        m.Ellipsoid(B.Hips, new(0, 23.5f, -1.6f), new(7.4f * bk, 8.2f, 9.0f), S, 2f);
+        m.Ellipsoid(B.Spine, new(0, 30.2f, 1.8f), new(7.2f * bk, 10.4f, 7.4f), S, 3f);
+        m.Ellipsoid(B.Chest, new(0, 37.4f, 3.8f), new(8.6f * bk, 8.6f, 6.8f), S, 3f);
+        m.Ellipsoid(B.Chest, new(3.6f * bk, 36.0f, 8.0f), new(3.9f, 4.4f, 2.6f), S, 2.5f);
+        m.Ellipsoid(B.Chest, new(-3.6f * bk, 36.0f, 8.0f), new(3.9f, 4.4f, 2.6f), S, 2.5f);
+        m.Ellipsoid(B.Spine, new(0, 29.6f, 8.4f), new(5.2f * bk, 10.4f, 2.2f), Bl, 1.6f, null, 0.4f);   // belly plates
         m.Ellipsoid(B.Hips, new(0, 22.0f, 7.0f), new(5.6f * bk, 4.2f, 2.6f), Bl, 1.8f, null, 0.4f);
         for (int i = 0; i < 6; i++) // belly segment ridges
-            m.Ellipsoid(B.Spine, new(0, 21.5f + i * 3.0f, 10.0f + MathF.Sin(i * 0.5f) * 0.6f), new(4.6f * bk, 0.4f, 0.6f), Bl * 0.92f, 0.9f, null, 0.2f);
+            m.Ellipsoid(B.Spine, new(0, 22.0f + i * 3.3f, 8.9f + MathF.Sin(i * 0.5f) * 0.6f), new(4.2f * bk, 0.4f, 0.6f), Bl * 0.92f, 0.9f, null, 0.2f);
         // back musculature and spine knobs
-        m.Ellipsoid(B.Chest, new(5.0f * bk, 37.6f, 1.6f), new(5.4f, 5.4f, 5.0f), S, 2.5f);
-        m.Ellipsoid(B.Chest, new(-5.0f * bk, 37.6f, 1.6f), new(5.4f, 5.4f, 5.0f), S, 2.5f);
+        m.Ellipsoid(B.Chest, new(4.6f * bk, 39.2f, 1.2f), new(5.0f, 5.6f, 4.6f), S, 2.5f);
+        m.Ellipsoid(B.Chest, new(-4.6f * bk, 39.2f, 1.2f), new(5.0f, 5.6f, 4.6f), S, 2.5f);
         for (int i = 0; i < 7; i++)
-            m.Ellipsoid(i < 3 ? B.Chest : i < 5 ? B.Spine : B.Hips, new(0, 40.5f - i * 2.6f, 2.2f - i * 1.6f), new(1.4f, 1.2f, 1.6f), S * 0.85f, 1.0f);
+            m.Ellipsoid(i < 3 ? B.Chest : i < 5 ? B.Spine : B.Hips, new(0, 43.5f - i * 3.0f, 1.6f - i * 1.4f), new(1.4f, 1.2f, 1.6f), S * 0.85f, 1.0f);
 
         // ---- neck & head ----
         var head = H[B.Head];
-        m.Cone(B.Neck, H[B.Neck] + new Vector3(0, -1, -1.2f), head + new Vector3(0, -1.2f, -2.0f), 6.6f * bk, 4.6f, S, 3f);
-        m.Ellipsoid(B.Neck, H[B.Neck] + new Vector3(0, 1.5f, 3.8f), new(4.2f * bk, 4.0f, 2.6f), Bl, 2f, null, 0.3f); // throat
-        m.Ellipsoid(B.Head, head + new Vector3(0, 0.6f, 0.6f), new(4.0f, 3.0f, 5.2f), S, 1.5f);
+        m.Cone(B.Neck, H[B.Neck] + new Vector3(0, -3, -0.8f), head + new Vector3(0, -1.0f, -2.2f), 7.0f * bk, 4.9f, S, 3.2f);
+        m.Ellipsoid(B.Neck, H[B.Neck] + new Vector3(0, 2.0f, 3.4f), new(4.0f * bk, 5.2f, 2.6f), Bl, 2f, null, 0.3f); // throat
+        m.Ellipsoid(B.Head, head + new Vector3(0, 0.6f, 0.8f), new(4.4f, 3.4f, 5.4f), S, 1.5f);
         m.Ellipsoid(B.Head, head + new Vector3(0, 2.0f, 0.4f), new(2.0f, 0.8f, 4.4f), S, 1.0f);                   // cranial crest
-        m.Ellipsoid(B.Head, head + new Vector3(0, 0.2f, 6.2f), new(2.9f, 2.0f, 5.2f), S, 1.4f);                  // snout
+        m.Ellipsoid(B.Head, head + new Vector3(0, 0.1f, 6.0f), new(3.2f, 2.2f, 5.4f), S, 1.4f);                  // snout
         m.Cone(B.Head, head + new Vector3(0, 0.4f, 6f), head + new Vector3(0, -0.2f, 11.0f), 2.2f, 1.45f, S, 1.0f);
         m.Ellipsoid(B.Head, head + new Vector3(0, 1.3f, 9.6f), new(1.6f, 0.7f, 2.2f), S * 0.9f, 0.8f);                // nasal ridge
-        m.Ellipsoid(B.Head, head + new Vector3(2.1f, 1.45f, 4.6f), new(1.0f, 0.5f, 2.0f), S * 0.75f, 0.5f, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.2f));   // brows
-        m.Ellipsoid(B.Head, head + new Vector3(-2.1f, 1.45f, 4.6f), new(1.0f, 0.5f, 2.0f), S * 0.75f, 0.5f, Quaternion.CreateFromAxisAngle(Vector3.UnitY, -0.2f));
-        m.Ellipsoid(B.Head, head + new Vector3(3.2f, -0.9f, 1.2f), new(1.7f, 2.2f, 3.2f), S, 1.2f);              // cheeks / jaw muscles
-        m.Ellipsoid(B.Head, head + new Vector3(-3.2f, -0.9f, 1.2f), new(1.7f, 2.2f, 3.2f), S, 1.2f);
+        m.Ellipsoid(B.Head, head + new Vector3(2.5f, 1.75f, 4.4f), new(1.5f, 0.8f, 2.6f), S * 0.75f, 0.5f, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.2f));   // heavy brows
+        m.Ellipsoid(B.Head, head + new Vector3(-2.5f, 1.75f, 4.4f), new(1.5f, 0.8f, 2.6f), S * 0.75f, 0.5f, Quaternion.CreateFromAxisAngle(Vector3.UnitY, -0.2f));
+        m.Ellipsoid(B.Head, head + new Vector3(3.5f, -1.0f, 1.0f), new(2.0f, 2.6f, 3.6f), S, 1.2f);              // cheeks / jaw muscles
+        m.Ellipsoid(B.Head, head + new Vector3(-3.5f, -1.0f, 1.0f), new(2.0f, 2.6f, 3.6f), S, 1.2f);
         // jaw
         var jaw = H[B.Jaw];
-        m.Ellipsoid(B.Jaw, jaw + new Vector3(0, -1.0f, 3.6f), new(2.6f, 1.1f, 5.6f), Bl * 0.9f, 1.0f, null, 0.4f);
-        m.Cone(B.Jaw, jaw + new Vector3(0, -0.6f, -0.6f), jaw + new Vector3(0, -1.0f, 8.8f), 2.3f, 1.3f, S, 1.0f);
+        m.Ellipsoid(B.Jaw, jaw + new Vector3(0, -1.2f, 3.6f), new(3.0f, 1.5f, 5.8f), Bl * 0.9f, 1.0f, null, 0.4f);
+        m.Cone(B.Jaw, jaw + new Vector3(0, -0.8f, -0.8f), jaw + new Vector3(0, -1.2f, 8.8f), 2.7f, 1.5f, S, 1.0f);
+        m.Ellipsoid(B.Jaw, jaw + new Vector3(0, -2.0f, 7.4f), new(1.6f, 0.9f, 1.4f), S, 0.8f);   // chin
         // mouth line and interior
         m.Carve(B.Head, head + new Vector3(0, -1.3f, 6.6f), new(2.7f, 0.3f, 5.8f), 0.3f);
         m.Ellipsoid(B.Head, head + new Vector3(0, -1.35f, 5.4f), new(2.1f, 0.3f, 4.6f), MouthDark, 0.2f, null, 0);
