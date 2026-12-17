@@ -239,13 +239,13 @@ public partial class PlayerTitan
         {
             if (TailCd > 0) g.Notify("TAIL WHIP RECHARGING", true);
             else if (Stamina < 15) g.Notify("NOT ENOUGH STAMINA", true);
-            else { Begin(Move.Tail, 0.85f); TailCd = 4f; Stamina -= 15; Sfx.Play(Snd.Whoosh, 1f, 0.7f); }
+            else { Begin(Move.Tail, 0.85f); TailCd = 3.5f; Stamina -= 15; Sfx.Play(Snd.Whoosh, 1f, 0.7f); }
         }
         else if (GameInput.Pressed(Act.Stomp))
         {
             if (StompCd > 0) g.Notify("GROUND STOMP RECHARGING", true);
             else if (Stamina < 22) g.Notify("NOT ENOUGH STAMINA", true);
-            else { Begin(Move.Stomp, 1.0f); StompCd = 6f; Stamina -= 22; }
+            else { Begin(Move.Stomp, 1.0f); StompCd = 5f; Stamina -= 22; }
         }
         else if (GameInput.Pressed(Act.Jump) && Grounded && JumpCd <= 0)
         {
@@ -361,6 +361,7 @@ public partial class PlayerTitan
                 {
                     moveHit = true;
                     Energy = MathF.Min(St.MaxEnergy, Energy + 20);
+                    Hp = MathF.Min(St.MaxHp, Hp + St.MaxHp * 0.05f);
                     g.OnPlayerRoar();
                     CameraRig.Shake(0.5f);
                 }
@@ -469,7 +470,7 @@ public partial class PlayerTitan
         if (Vector3.Dot(MX.Flat(d), hf) < 0.3f) d = Vector3.Normalize(Vector3.Lerp(d, hf, 0.6f));
         float len = g.BeamTrace(o, d, 900f, out var hitPoint);
         BeamStart = o; BeamEnd = o + d * len; BeamLen = len;
-        float dps = 520f * St.BreathDmg * DmgMul;
+        float dps = 520f * St.BreathDmg * DmgMul * (1 + MathF.Min(BreathT, 3f) / 6f);   // overcharge: up to +50% after 3 s
         g.PlayerAttack(BeamEnd, 13f * S, dps * dt, DmgSrc.Breath, d, 0);
         g.BeamSweep(o, BeamEnd, 6f * S, dps * dt);
         if (MX.Chance(dt * 9)) World.AddScorch(BeamEnd, MX.R(16, 26) * S);
@@ -489,10 +490,11 @@ public partial class PlayerTitan
         if (Invuln > 0)
         {
             // dodged: a hit during the dash is a perfect dodge
-            if (!dodgeRewarded && amount > 5) { dodgeRewarded = true; PerfectDodges++; g.PerfectDodge(); }
+            if (!dodgeRewarded && amount > 5) { dodgeRewarded = true; PerfectDodges++; DashCd = 0; g.PerfectDodge(); }
             return;
         }
         if (Raging) amount *= 0.7f;
+        if (Hp < St.MaxHp * 0.2f) amount *= 0.75f;   // last stand
         Hp -= amount;
         HurtFlash = 1f; LastHurt = 0;
         if (knock > 0)

@@ -258,7 +258,7 @@ public static class App
         switch (screen)
         {
             case Screen.Playing:
-                if (GameInput.Pressed(Act.Pause) && screenT > 0.1f) { Go(Screen.Paused); Sfx.Loop(Snd.BreathLoop, 0, false); Sfx.Loop(Snd.BreathLoop, 1, false); for (int i = 0; i < 4; i++) Sfx.Loop(Snd.Heli, i, false); break; }
+                if ((GameInput.Pressed(Act.Pause) || (!Raylib.IsWindowFocused() && !GameInput.Scripted)) && screenT > 0.1f) { Go(Screen.Paused); Sfx.Loop(Snd.BreathLoop, 0, false); Sfx.Loop(Snd.BreathLoop, 1, false); for (int i = 0; i < 4; i++) Sfx.Loop(Snd.Heli, i, false); break; }
                 if (CameraRig.InCinematic && (Raylib.IsKeyPressed(KeyboardKey.Space) || Raylib.IsKeyPressed(KeyboardKey.Enter)) && game.Boss?.State != EnemyTitan.St.Emerge) CameraRig.EndCinematic();
                 long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 game.Update(dt, save.Settings);
@@ -356,7 +356,7 @@ public static class App
         Ui.Txt($"EVOLUTION POINTS  {save.EvolutionPoints}", x, by, 24 * u, Ui.Gold);
         Ui.Txt($"BEST  {save.BestScore:N0}     CAREER  {save.CareerScore:N0}     TITANS SLAIN  {save.TitansDefeated}", x, by + 32 * u, 20 * u, Ui.Dim);
         if (lastEp > 0 && screenT < 8) Ui.Txt($"+{lastEp} EP earned last run", x, by - 34 * u, 22 * u, Ui.A(Ui.Cyan, MX.Sat(8 - screenT)));
-        Ui.Txt("v1.6.1", Ui.W - 20 * u, Ui.H - 34 * u, 18 * u, Ui.Dim, 2);
+        Ui.Txt("v1.6.2", Ui.W - 20 * u, Ui.H - 34 * u, 18 * u, Ui.Dim, 2);
         string[] tips =
         {
             "TIP: Dash (CTRL) through an attack at the last moment for a PERFECT DODGE and a burst of slow motion.",

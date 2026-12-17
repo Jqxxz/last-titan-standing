@@ -20,6 +20,7 @@ public class GameSession
     public int Combo, MaxCombo;
     public float ComboTimer;
     public const float ComboWindow = 4f;
+    public float ComboWindowNow => Boss != null ? 5.5f : ComboWindow;
     public float Multiplier => 1 + MathF.Min(Combo / 12, 14) * 0.5f;
     public int BuildingsDestroyed, UnitsDestroyed, BossesKilled;
     public int Heat => 1 + (Score >= 8000 ? 1 : 0) + (Score >= 30000 ? 1 : 0) + (Score >= 70000 ? 1 : 0) + (Score >= 130000 ? 1 : 0);
@@ -52,7 +53,7 @@ public class GameSession
     public readonly List<Orb> Orbs = new();
     public Contract Contract;
     public int ContractsDone, ContractEp;
-    float contractTimer = 22f;
+    float contractTimer = 12f;
     int nextMilestone;
     static readonly (int n, string name)[] Milestones = { (25, "RAMPAGE"), (50, "DEVASTATION"), (100, "CATACLYSM"), (200, "EXTINCTION EVENT"), (400, "WORLD ENDER") };
     public bool NewBest;
@@ -107,7 +108,7 @@ public class GameSession
             if (MathF.Min(d, dh) > r) continue;
             n++;
             bool crit = dh < r && src == DmgSrc.Melee;
-            float amount = dmg * EnemyMul(src) * (crit ? 1.3f : 1f);
+            float amount = dmg * EnemyMul(src) * (crit ? 1.3f : 1f) * (e.State == EnemyTitan.St.Stagger ? 1.25f : 1f);
             if (src != DmgSrc.Breath && amount >= 8)
                 Popups.Add((e.HeadPos + MX.RUnit() * 6 * e.S + Vector3.UnitY * 8 * e.S, crit ? $"CRIT {amount:0}" : $"{amount:0}", crit ? 1.1f : 0.8f, crit));
             if (src != DmgSrc.Breath)
@@ -125,7 +126,7 @@ public class GameSession
             if (Vector3.Distance(c, u.Pos) < r + u.HitRadius) KillUnit(u);
         }
         foreach (var p in Projectiles)
-            if (p.FromEnemy == false && !p.Dead && src is DmgSrc.Pulse && Vector3.Distance(c, p.Pos) < r) p.Dead = true;
+            if (p.FromEnemy && !p.Dead && (src is DmgSrc.Pulse || ring) && Vector3.Distance(c, p.Pos) < r + 10) { p.Dead = true; Effects.Explosion(p.Pos, 5, false); }
         return n;
     }
 
@@ -340,7 +341,7 @@ public class GameSession
         if (Attract) return;
         Combo++;
         MaxCombo = Math.Max(MaxCombo, Combo);
-        ComboTimer = ComboWindow;
+        ComboTimer = ComboWindowNow;
         long add = (long)(pts * Multiplier);
         Score += add;
         Player.Energy = MathF.Min(Player.St.MaxEnergy, Player.Energy + (big ? 6f : 0.35f));

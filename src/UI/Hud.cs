@@ -34,7 +34,7 @@ public static class Hud
         var hpCol = hpF > 0.5f ? new Color(80, 220, 120, 255) : hpF > 0.25f ? new Color(240, 190, 60, 255) : Ui.Danger;
         Ui.Bar(x, y, bw, 20 * u, hpF, hpCol, null, hpGhost);
         Ui.Txt($"HEALTH  {p.Hp:0} / {p.St.MaxHp:0}", x + 6 * u, y + 1 * u, 17 * u, Color.White);
-        if (hpF < 0.25f && !p.Dead) Ui.Txt("CRITICAL - GRAB GREEN ORBS", x + bw + 12 * u, y + 1 * u, 17 * u, Ui.A(Ui.Danger, 0.55f + 0.45f * MathF.Sin(g.Time * 8)));
+        if (hpF < 0.25f && !p.Dead) Ui.Txt(hpF < 0.2f ? "LAST STAND - DAMAGE TAKEN -25%" : "CRITICAL - GRAB GREEN ORBS", x + bw + 12 * u, y + 1 * u, 17 * u, Ui.A(Ui.Danger, 0.55f + 0.45f * MathF.Sin(g.Time * 8)));
         y += 30 * u;
         Ui.Bar(x, y, bw * 0.82f, 10 * u, p.Stamina / p.St.MaxStamina, new Color(240, 200, 80, 255));
         Ui.Txt("STAMINA", x + bw * 0.82f + 10 * u, y - 5 * u, 17 * u, Ui.Dim);
@@ -52,8 +52,8 @@ public static class Hud
         {
             ("LMB", "CLAW", p.Cur is Move.Claw1 or Move.Claw2 or Move.Smash ? 1 - p.MoveT / p.MoveDur : 0, p.Cur is Move.Claw1 or Move.Claw2 or Move.Smash, p.Stamina >= 4),
             ("RMB", "BREATH", p.Breath == BreathState.Cooldown ? p.BreathCd / p.St.BreathCooldown : 0, p.Breath is BreathState.Charging or BreathState.Firing, p.Energy >= 15),
-            ("Q", "TAIL", MathF.Max(0, p.TailCd) / 4f, p.Cur == Move.Tail, p.Stamina >= 15),
-            ("F", "STOMP", MathF.Max(0, p.StompCd) / 6f, p.Cur == Move.Stomp, p.Stamina >= 22),
+            ("Q", "TAIL", MathF.Max(0, p.TailCd) / 3.5f, p.Cur == Move.Tail, p.Stamina >= 15),
+            ("F", "STOMP", MathF.Max(0, p.StompCd) / 5f, p.Cur == Move.Stomp, p.Stamina >= 22),
             ("E", sp0.Name.Split(' ')[^1], MathF.Max(0, p.SpecialCd) / sp0.Cooldown, p.Cur == Move.Special || (sp0.Id == "rage" && p.Raging), p.Energy >= sp0.Energy),
             ("R", "ROAR", MathF.Max(0, p.RoarCd) / 14f, p.Cur == Move.Roar, true),
             ("CTRL", "DASH", MathF.Max(0, p.DashCd) / PlayerTitan.DashCooldown, p.DashT > 0, p.Stamina >= 18),
@@ -89,7 +89,7 @@ public static class Hud
             float pulse = 1 + 0.08f * MathF.Max(0, MathF.Sin(g.Time * 10));
             Ui.Txt($"x{g.Multiplier:0.0}", rx, 112 * u, 38 * u * pulse, Ui.Gold, 2, true);
             Ui.Txt($"{g.Combo} COMBO", rx - 110 * u, 122 * u, 22 * u, Color.White, 2);
-            Ui.Bar(rx - 260 * u, 156 * u, 260 * u, 5 * u, g.ComboTimer / GameSession.ComboWindow, Ui.Gold);
+            Ui.Bar(rx - 260 * u, 156 * u, 260 * u, 5 * u, g.ComboTimer / g.ComboWindowNow, Ui.Gold);
         }
 
         // ---------- objective & threat (top left) ----------
