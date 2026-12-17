@@ -13,6 +13,7 @@ public class GameSession
     readonly List<Projectile> pending = new();
     public float Time;
     public bool Attract;            // menu background mode
+    public bool HidePlayer;
 
     // scoring
     public long Score;
@@ -24,8 +25,13 @@ public class GameSession
     public int Heat => 1 + (Score >= 8000 ? 1 : 0) + (Score >= 30000 ? 1 : 0) + (Score >= 70000 ? 1 : 0) + (Score >= 130000 ? 1 : 0);
 
     // flow
-    public int Phase;               // 0 rampage, 1 boss 1, 2 interlude, 3 boss 2, 4 victory/endless
+    public int Phase;               // 0 rampage, odd = campaign boss fight, even = interlude, 99 victory/endless
+    public bool Final;              // the final battle against MAGORR
+    public bool FinalWon;
+    int stage;                      // campaign bosses defeated
+    static readonly (EnemyDef def, bool ocean)[] Campaign = { (EnemyTitan.Skarrgoth, true), (EnemyTitan.Zharak, false), (EnemyTitan.Kronaxis, false) };
     float phaseTimer, nextBossScore = 20000, endlessTimer;
+    bool finalSpawned;
     public bool Victory, VictoryShown, Over, Banked;
     public float VictoryT;
     public string Objective = "";
@@ -39,10 +45,11 @@ public class GameSession
     float tankTimer = 4, heliTimer = 25, jetTimer = 60, attractRoar = 6;
     readonly SaveData save;
 
-    public GameSession(SaveData save, string titanId, int form, bool attract)
+    public GameSession(SaveData save, string titanId, int form, bool attract, bool final = false)
     {
         this.save = save;
         Attract = attract;
+        Final = final;
         World.Generate(attract ? 7 : Environment.TickCount);
         Effects.Clear(); Debris.Clear();
         var st = Progression.Compute(save, titanId, form);
@@ -65,7 +72,7 @@ public class GameSession
             CameraRig.ShakeAt(p, 0.25f);
             World.ScoreToPlayer = false; World.Damage(p, s * 0.5f, 60, DmgSrc.Explosion); World.ScoreToPlayer = true;
         };
-        Objective = "RAMPAGE: wreck the city. 20,000 points will draw out a rival titan.";
+        Objective = final ? "FINAL BATTLE: the Primal Colossus is coming. Defeat MAGORR." : "RAMPAGE: wreck the city. 20,000 points will draw out a rival titan.";
         Renderer.VeinCol = st.Glow;
     }
 
@@ -160,15 +167,27 @@ public class GameSession
             Player.Energy = Player.St.MaxEnergy;
         }
         Notify($"{e.Def.Name} HAS FALLEN");
-        if (Phase == 1) { Phase = 2; phaseTimer = 0; nextBossScore = Score + 40000; Objective = "The military is mobilizing. Keep destroying to provoke the next titan."; Sfx.SetMusic(Sfx.Track.Battle); }
-        else if (Phase == 3)
+        if (Final)
         {
-            Phase = 4; Victory = true; VictoryT = 0;
-            Objective = "VICTORY. Endless rampage: rival titans keep coming.";
-            Sfx.SetMusic(Sfx.Track.Battle);
-            endlessTimer = 0;
+            if (e.Def.Style == 3) { FinalWon = true; Victory = true; VictoryT = 0; Phase = 99; Objective = "MAGORR HAS FALLEN. YOU ARE THE LAST TITAN STANDING."; Sfx.SetMusic(Sfx.Track.Battle); }
         }
-        else if (Phase == 4) { Sfx.SetMusic(Sfx.Track.Battle); endlessTimer = 0; }
+        else if (Phase != 99)
+        {
+            stage++;
+            if (stage >= Campaign.Length)
+            {
+                Phase = 99; Victory = true; VictoryT = 0;
+                Objective = "VICTORY. Endless rampage: rival titans keep coming.";
+                endlessTimer = 0;
+            }
+            else
+            {
+                Phase = stage * 2; phaseTimer = 0; nextBossScore = Score + 40000;
+                Objective = $"{stage} of {Campaign.Length} rivals defeated. Keep destroying to provoke the next titan.";
+            }
+            Sfx.SetMusic(Sfx.Track.Battle);
+        }
+        else { Sfx.SetMusic(Sfx.Track.Battle); endlessTimer = 0; }
     }
 
     public void SpawnProjectile(Projectile p) => pending.Add(p);
@@ -249,7 +268,7 @@ public class GameSession
         if (!Attract)
         {
             Waves(dt);
-            Military(dt);
+            if (!Final) Military(dt);
             if (Victory) VictoryT += dt;
             if (Player.Dead && Player.DeathT > 3.5f) Over = true;
         }
@@ -284,22 +303,24 @@ public class GameSession
     void Waves(float dt)
     {
         phaseTimer += dt;
-        if (Phase == 0 && (Score >= nextBossScore || phaseTimer > 240))
-            SpawnBoss(EnemyTitan.Skarrgoth, fromOcean: true, 1f);
-        else if (Phase == 2 && (Score >= nextBossScore || phaseTimer > 200))
-            SpawnBoss(EnemyTitan.Kronaxis, fromOcean: false, 1f);
-        else if (Phase == 4 && Boss == null)
+        if (Final)
+        {
+            if (!finalSpawned && phaseTimer > 3f) { finalSpawned = true; SpawnBoss(EnemyTitan.Magorr, false, 1f); }
+        }
+        else if (Phase != 99 && Phase % 2 == 0 && Boss == null && (Score >= nextBossScore || phaseTimer > 220))
+            SpawnBoss(Campaign[stage].def, Campaign[stage].ocean, 1f);
+        else if (Phase == 99 && Boss == null)
         {
             endlessTimer += dt;
-            if (endlessTimer > 120)
+            if (endlessTimer > 110)
             {
                 endlessTimer = 0;
-                int n = BossesKilled;
-                var basedef = MX.Chance(0.5f) ? EnemyTitan.Skarrgoth : EnemyTitan.Kronaxis;
-                SpawnBoss(basedef, MX.Chance(0.5f), 1f + (n - 2) * 0.2f);
+                var pool = new[] { EnemyTitan.Skarrgoth, EnemyTitan.Zharak, EnemyTitan.Serrakh, EnemyTitan.Kronaxis };
+                var basedef = pool[MX.RI(0, pool.Length)];
+                SpawnBoss(basedef, MX.Chance(0.4f), 1f + Math.Max(0, BossesKilled - Campaign.Length) * 0.2f);
             }
         }
-        if (Phase == 4 && !VictoryShown && VictoryT > 4.5f) VictoryShown = true;
+        if (Phase == 99 && !VictoryShown && VictoryT > 4.5f) VictoryShown = true;
     }
 
     void SpawnBoss(EnemyDef def, bool fromOcean, float hpMul)
@@ -312,15 +333,11 @@ public class GameSession
             away = Vector3.Normalize(away);
             pos = Player.Pos + away * 480; pos.X = MX.Clamp(pos.X, -1350, 1350); pos.Z = MX.Clamp(pos.Z, -1350, 1350);
         }
-        var d = new EnemyDef
-        {
-            Name = def.Name, Title = def.Title, Hp = def.Hp * hpMul, Scale = def.Scale, Speed = def.Speed, Damage = def.Damage * MathF.Sqrt(hpMul),
-            Skin = def.Skin, Crystal = def.Crystal, Eye = def.Eye, HasBeam = def.HasBeam, Points = (int)(def.Points * hpMul), Ep = def.Ep
-        };
+        var d = def.Clone(hpMul);
         var yaw = MX.YawOf(MX.Flat(Player.Pos - pos));
         var e = new EnemyTitan(d, pos, yaw);
         Enemies.Add(e);
-        if (Phase == 0) Phase = 1; else if (Phase == 2) Phase = 3;
+        if (!Final && Phase != 99 && Phase % 2 == 0) Phase++;
         Objective = $"DEFEAT {d.Name}, {d.Title}";
         Sfx.SetMusic(Sfx.Track.Boss);
         var camFrom = pos + MX.Fwd(yaw) * 280 + Vector3.UnitY * 95 + MX.Right(yaw) * 110;
@@ -372,7 +389,7 @@ public class GameSession
         var fwd = Vector3.Normalize(cam.Target - cam.Position);
         World.Submit(cam.Position, fwd, Time);
         Debris.Submit(cam.Position, fwd);
-        Player.Submit();
+        if (!HidePlayer) Player.Submit();
         foreach (var e in Enemies) e.Submit();
         foreach (var u in Units) u.Submit(Time);
         foreach (var p in Projectiles) p.Submit();
@@ -403,6 +420,7 @@ public class GameSession
         save.TitansDefeated += BossesKilled;
         save.Runs++;
         if (Victory) save.BeatGame = true;
+        if (FinalWon) save.FinalBeaten = true;
         save.Save();
         return ep;
     }

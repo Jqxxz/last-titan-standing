@@ -182,7 +182,7 @@ public static class Hud
         float a = MX.Sat(g.VictoryT * 0.8f) * MX.Sat(9 - g.VictoryT);
         Raylib.DrawRectangle(0, (int)(H * 0.38f), W, (int)(H * 0.22f), new Color(0, 0, 0, (int)(170 * a)));
         Ui.GlowTxt("LAST TITAN STANDING", W / 2f, H * 0.4f, 110 * u, Ui.A(Color.White, a), Ui.A(gc, a), 1);
-        Ui.Txt("ALL RIVAL TITANS DEFEATED  -  THE CITY IS YOURS", W / 2f, H * 0.53f, 26 * u, Ui.A(Ui.Gold, a), 1);
+        Ui.Txt(g.FinalWon ? "THE PRIMAL COLOSSUS HAS FALLEN  -  YOU RULE THEM ALL" : "ALL RIVAL TITANS DEFEATED  -  THE CITY IS YOURS", W / 2f, H * 0.53f, 26 * u, Ui.A(Ui.Gold, a), 1);
     }
 
     static bool OnScreen(Vector2 v) => v.X > 0 && v.Y > 0 && v.X < Ui.W && v.Y < Ui.H;

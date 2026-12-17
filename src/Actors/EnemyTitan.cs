@@ -10,6 +10,13 @@ public class EnemyDef
     public Vector3 Skin, Crystal, Eye;
     public bool HasBeam;
     public int Points, Ep;
+    public int Style;              // 0 crystal beast, 1 magma behemoth, 2 storm stalker, 3 primal ape
+    public bool CanSpit = true;
+    public EnemyDef Clone(float hpMul) => new()
+    {
+        Name = Name, Title = Title, Hp = Hp * hpMul, Scale = Scale, Speed = Speed, Damage = Damage * MathF.Sqrt(hpMul),
+        Skin = Skin, Crystal = Crystal, Eye = Eye, HasBeam = HasBeam, Points = (int)(Points * hpMul), Ep = Ep, Style = Style, CanSpit = CanSpit
+    };
 }
 
 /// <summary>Quadruped crystal kaiju with a melee/charge/spit/slam/beam AI.</summary>
@@ -28,6 +35,23 @@ public partial class EnemyTitan
         Name = "KRONAXIS", Title = "THE VOID MONARCH", Hp = 7500, Scale = 1.65f, Speed = 26, Damage = 1.35f, HasBeam = true,
         Skin = new(0.21f, 0.17f, 0.27f), Crystal = new(0.85f, 0.25f, 1f), Eye = new(1f, 0.2f, 0.4f), Points = 60000, Ep = 15
     };
+    public static readonly EnemyDef Zharak = new()
+    {
+        Name = "ZHARAK", Title = "THE MAGMA BEHEMOTH", Hp = 5600, Scale = 1.5f, Speed = 20, Damage = 1.2f, Style = 1,
+        Skin = new(0.16f, 0.13f, 0.12f), Crystal = new(1f, 0.32f, 0.06f), Eye = new(1f, 0.6f, 0.1f), Points = 40000, Ep = 10
+    };
+    public static readonly EnemyDef Serrakh = new()
+    {
+        Name = "SERRAKH", Title = "THE STORM STALKER", Hp = 6200, Scale = 1.25f, Speed = 34, Damage = 1.25f, Style = 2, HasBeam = true,
+        Skin = new(0.15f, 0.19f, 0.24f), Crystal = new(0.35f, 0.75f, 1f), Eye = new(0.7f, 0.95f, 1f), Points = 50000, Ep = 12
+    };
+    public static readonly EnemyDef Magorr = new()
+    {
+        Name = "MAGORR", Title = "THE PRIMAL COLOSSUS", Hp = 26000, Scale = 1.7f, Speed = 30, Damage = 1.7f, Style = 3, CanSpit = true,
+        Skin = new(0.2f, 0.15f, 0.12f), Crystal = new(1f, 0.55f, 0.2f), Eye = new(1f, 0.78f, 0.3f), Points = 250000, Ep = 60
+    };
+    public static readonly EnemyDef[] All = { Skarrgoth, Zharak, Serrakh, Kronaxis, Magorr };
+
 
     public EnemyDef Def;
     public Vector3 Pos;
@@ -176,7 +200,7 @@ public partial class EnemyTitan
         if (dist < 70 * S && ready(Atk.Swipe)) opts.Add((Atk.Swipe, 3));
         if (dist < 85 * S && ready(Atk.Slam)) opts.Add((Atk.Slam, 1.5f));
         if (dist > 90 && dist < 420 && ready(Atk.Charge)) opts.Add((Atk.Charge, 2));
-        if (dist > 110 && dist < 650 && ready(Atk.Spit)) opts.Add((Atk.Spit, 2));
+        if (Def.CanSpit && dist > 110 && dist < 650 && ready(Atk.Spit)) opts.Add((Atk.Spit, 2));
         if (Def.HasBeam && dist > 60 && dist < 600 && ready(Atk.Beam)) opts.Add((Atk.Beam, 2.2f));
         if (opts.Count == 0) return;
         float tot = opts.Sum(o => o.w), r = MX.R(0, tot);

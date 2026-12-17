@@ -28,7 +28,7 @@ public class BipedSpec
 
 public static class TitanShapes
 {
-    const int Version = 9;
+    const int Version = 10;
     static readonly Dictionary<string, BipedSpec> cache = new();
     public static int PlateMesh = -1, PlateLo = -1, CrystalMesh = -1;
     public static int Plate => Renderer.LowQ && PlateLo >= 0 ? PlateLo : PlateMesh;
@@ -94,13 +94,20 @@ public static class TitanShapes
             var (bone, p, size) = spine[i];
             float order = 1 - i / (float)(spine.Length + B.TailN);
             Plate(bone, p, new Vector3(0, 1, -0.45f), new Vector3(0, -0.25f, -1), size, order);
-            if (size > 0.9f)
+            if (size > 0.7f)
             {
                 Plate(bone, p + new Vector3(2.2f, -1.1f, 0.3f), new Vector3(0.45f, 1, -0.4f), new Vector3(0, -0.2f, -1), size * 0.72f, order);
                 Plate(bone, p + new Vector3(-2.2f, -1.1f, 0.3f), new Vector3(-0.45f, 1, -0.4f), new Vector3(0, -0.2f, -1), size * 0.72f, order);
             }
+            if (size > 1.1f)
+            {
+                // outer rows of smaller jagged plates
+                Plate(bone, p + new Vector3(4.2f, -2.6f, 1.2f), new Vector3(0.8f, 1, -0.3f), new Vector3(0, -0.2f, -1), size * 0.45f, order);
+                Plate(bone, p + new Vector3(-4.2f, -2.6f, 1.2f), new Vector3(-0.8f, 1, -0.3f), new Vector3(0, -0.2f, -1), size * 0.45f, order);
+                Plate(bone, p + new Vector3(0, -0.4f, 2.4f), new Vector3(0, 1, -0.6f), new Vector3(0, -0.3f, -1), size * 0.55f, order);
+            }
         }
-        for (int i = 0; i < 9; i++)
+        for (int i = 0; i < 11; i++)
         {
             var a = TailJoint(i, tl); var b2 = TailJoint(i + 1, tl);
             var mid = Vector3.Lerp(a, b2, 0.5f);
@@ -108,11 +115,11 @@ public static class TitanShapes
             var dir = Vector3.Normalize(b2 - a);
             var up = Vector3.Normalize(Vector3.Cross(Vector3.Cross(dir, Vector3.UnitY), dir) * -1);
             float order = 1 - (spine.Length + i) / (float)(spine.Length + B.TailN);
-            Plate(B.Tail0 + i, mid + up * r * 0.75f, up - dir * 0.3f, dir, MX.Lerp(1.05f, 0.35f, i / 8f), order);
-            if (i < 6)
+            Plate(B.Tail0 + i, mid + up * r * 0.75f, up - dir * 0.3f, dir, MX.Lerp(1.1f, 0.3f, i / 10f), order);
+            if (i < 9)
             {
-                Plate(B.Tail0 + i, mid + up * r * 0.5f + new Vector3(r * 0.45f, 0, 0), up + new Vector3(0.5f, 0, 0) - dir * 0.3f, dir, MX.Lerp(0.7f, 0.3f, i / 6f), order);
-                Plate(B.Tail0 + i, mid + up * r * 0.5f - new Vector3(r * 0.45f, 0, 0), up - new Vector3(0.5f, 0, 0) - dir * 0.3f, dir, MX.Lerp(0.7f, 0.3f, i / 6f), order);
+                Plate(B.Tail0 + i, mid + up * r * 0.5f + new Vector3(r * 0.45f, 0, 0), up + new Vector3(0.5f, 0, 0) - dir * 0.3f, dir, MX.Lerp(0.75f, 0.25f, i / 9f), order);
+                Plate(B.Tail0 + i, mid + up * r * 0.5f - new Vector3(r * 0.45f, 0, 0), up - new Vector3(0.5f, 0, 0) - dir * 0.3f, dir, MX.Lerp(0.75f, 0.25f, i / 9f), order);
             }
         }
 
@@ -126,7 +133,7 @@ public static class TitanShapes
 
     static MeshBaker.Model Sculpt(TitanDef d, BipedSpec sp)
     {
-        var m = new MeshBaker.Model { BumpScale = 2.3f };
+        var m = new MeshBaker.Model { BumpScale = 2.3f, Rugged = 0.3f };
         var H = sp.Heads;
         float bk = d.Bulk;
         var S = d.Skin; var Bl = d.Belly;
@@ -225,9 +232,9 @@ public static class TitanShapes
         // ---- legs ----
         foreach (var (th, sh, ft, sx) in new[] { (B.LThigh, B.LShin, B.LFoot, 1f), (B.RThigh, B.RShin, B.RFoot, -1f) })
         {
-            m.Cone(th, H[th], H[sh], 5.3f * bk, 3.8f * bk, S, 2.4f);
-            m.Ellipsoid(th, Vector3.Lerp(H[th], H[sh], 0.38f) + new Vector3(sx * 0.4f, 0, 0.9f), new(4.9f * bk, 6.6f, 5.6f), S, 2.4f);
-            m.Cone(sh, H[sh], H[ft], 4.3f * bk, 3.0f * bk, S, 2f);
+            m.Cone(th, H[th], H[sh], 6.0f * bk, 4.2f * bk, S, 2.6f);
+            m.Ellipsoid(th, Vector3.Lerp(H[th], H[sh], 0.38f) + new Vector3(sx * 0.4f, 0, 0.9f), new(5.7f * bk, 7.1f, 6.3f), S, 2.6f);
+            m.Cone(sh, H[sh], H[ft], 4.8f * bk, 3.5f * bk, S, 2f);
             m.Ellipsoid(sh, Vector3.Lerp(H[sh], H[ft], 0.3f) + new Vector3(0, 0, -1.6f), new(3.6f * bk, 4.6f, 3.2f), S, 2f); // calf
             var foot = H[ft];
             m.Ellipsoid(ft, foot + new Vector3(0, -1.5f, 3.0f), new(3.6f * bk, 1.9f, 5.6f), S, 1.6f);
@@ -283,7 +290,7 @@ public static class TitanShapes
 
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, MeshBaker.Baked> mem = new();
     public static int BakedCount;
-    public const int TotalBakes = 21;
+    public const int TotalBakes = 24;
 
     static MeshBaker.Baked LoadOrBakeFile(string name, Func<MeshBaker.Baked> bake)
     {

@@ -49,6 +49,7 @@ public class SaveData
     public int TitansDefeated { get; set; } = 0;
     public int Runs { get; set; } = 0;
     public bool BeatGame { get; set; } = false;
+    public bool FinalBeaten { get; set; } = false;
     public string SelectedTitan { get; set; } = "kaizer";
     public Dictionary<string, int> SelectedForm { get; set; } = new();
     public Dictionary<string, int> FormUnlocked { get; set; } = new();   // titan id -> highest unlocked form index

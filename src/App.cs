@@ -40,7 +40,7 @@ public static class App
         {
             int i = Array.IndexOf(args, "--autotest");
             string dir = i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[i + 1] : Path.Combine(AppContext.BaseDirectory, "autotest");
-            auto = new AutoTest(dir, args.Contains("--bosses"), args.Contains("--preview"));
+            auto = new AutoTest(dir, args.Contains("--bosses"), args.Contains("--preview"), args.Contains("--final"));
             Log.PathOverride = Path.Combine(dir, "log.txt");
         }
         save = SaveData.Load();
@@ -100,7 +100,7 @@ public static class App
             TitanShapes.BakeProps(false);
             Meshes.Prebake();
             foreach (var td in Progression.Titans) TitanShapes.Prebake(td);
-            QuadSpec.Prebake(EnemyTitan.Skarrgoth); QuadSpec.Prebake(EnemyTitan.Kronaxis);
+            foreach (var ed in EnemyTitan.All) QuadSpec.Prebake(ed);
         });
         var loadClock = System.Diagnostics.Stopwatch.StartNew();
         while (!prebake.IsCompleted)
@@ -114,7 +114,7 @@ public static class App
         TitanShapes.BakeProps();
         Meshes.Init();
         foreach (var td in Progression.Titans) TitanShapes.Get(td);
-        QuadSpec.Get(EnemyTitan.Skarrgoth); QuadSpec.Get(EnemyTitan.Kronaxis);
+        foreach (var ed in EnemyTitan.All) QuadSpec.Get(ed);
         DrawLoading("GENERATING THE CITY...");
         Sfx.Init();
         ApplySettings();
@@ -213,11 +213,15 @@ public static class App
         if (cursor) Raylib.EnableCursor(); else Raylib.DisableCursor();
     }
 
-    static void StartGame()
+    static void StartGame() => StartGame(false);
+    static bool lastFinal;
+
+    static void StartGame(bool final)
     {
         DrawLoading("THE CITY SLEEPS...");
         save.SelectedTitan = selTitan; save.Save();
-        game = new GameSession(save, selTitan, save.FormSel(selTitan), attract: false);
+        lastFinal = final;
+        game = new GameSession(save, selTitan, save.FormSel(selTitan), attract: false, final: final);
         Sfx.StopAll();
         Sfx.SetMusic(Sfx.Track.Battle);
         Sfx.Play(Snd.Roar, 1f, 1f);
@@ -310,7 +314,7 @@ public static class App
     {
         menu.Update(dt, save.Settings);
         var p = menu.Player;
-        float h = p.Height;
+        float h = previewH > 0 ? previewH : p.Height;
         // frame the titan on the right side of the screen, slowly drifting
         float drift = previewCam ? 0 : MathF.Sin(t * 0.09f) * 0.35f;
         float baseYaw = previewCam ? -MathF.PI * 0.5f : p.Yaw;
@@ -333,18 +337,23 @@ public static class App
         Ui.GlowTxt("LAST TITAN", x, y, 150 * u, Color.White, Ui.Accent);
         Ui.GlowTxt("STANDING", x + 6 * u, y + 140 * u, 92 * u, Ui.Cyan, Ui.Accent);
         Ui.Txt("A KAIJU DESTRUCTION GAME", x + 10 * u, y + 250 * u, 22 * u, Ui.Dim);
-        float my = y + 330 * u, step = 74 * u, fs = 56 * u;
+        float my = y + 310 * u, step = 66 * u, fs = 52 * u;
         if (Ui.MenuItem("play", x, my, "PLAY", fs)) { Go(Screen.Select); }
-        if (Ui.MenuItem("evo", x, my + step, "EVOLUTION", fs)) Go(Screen.Evolution);
-        if (Ui.MenuItem("set", x, my + step * 2, "SETTINGS", fs)) { settingsBack = Screen.Main; Go(Screen.Settings); }
-        if (Ui.MenuItem("ctl", x, my + step * 3, "CONTROLS", fs)) { controlsBack = Screen.Main; Go(Screen.Controls); }
-        if (Ui.MenuItem("quit", x, my + step * 4, "QUIT", fs)) quit = true;
+        bool finalOk = Progression.FinalUnlocked(save);
+        if (Ui.MenuItem("final", x, my + step, "FINAL BATTLE", fs, finalOk)) StartGame(true);
+        float fw = Ui.Measure("FINAL BATTLE", fs, true).X;
+        Ui.Txt(finalOk ? (save.FinalBeaten ? "MAGORR DEFEATED - fight again" : "MAGORR AWAITS") : $"LOCKED - unlock everything ({Progression.UnlockProgress(save) * 100:0}%)",
+            x + fw + 30 * u, my + step + fs * 0.32f, 20 * u, finalOk ? Ui.Gold : Ui.Dim);
+        if (Ui.MenuItem("evo", x, my + step * 2, "EVOLUTION", fs)) Go(Screen.Evolution);
+        if (Ui.MenuItem("set", x, my + step * 3, "SETTINGS", fs)) { settingsBack = Screen.Main; Go(Screen.Settings); }
+        if (Ui.MenuItem("ctl", x, my + step * 4, "CONTROLS", fs)) { controlsBack = Screen.Main; Go(Screen.Controls); }
+        if (Ui.MenuItem("quit", x, my + step * 5, "QUIT", fs)) quit = true;
 
         float by = Ui.H - 70 * u;
         Ui.Txt($"EVOLUTION POINTS  {save.EvolutionPoints}", x, by, 24 * u, Ui.Gold);
         Ui.Txt($"BEST  {save.BestScore:N0}     CAREER  {save.CareerScore:N0}     TITANS SLAIN  {save.TitansDefeated}", x, by + 32 * u, 20 * u, Ui.Dim);
         if (lastEp > 0 && screenT < 8) Ui.Txt($"+{lastEp} EP earned last run", x, by - 34 * u, 22 * u, Ui.A(Ui.Cyan, MX.Sat(8 - screenT)));
-        Ui.Txt("v1.3", Ui.W - 20 * u, Ui.H - 34 * u, 18 * u, Ui.Dim, 2);
+        Ui.Txt("v1.4", Ui.W - 20 * u, Ui.H - 34 * u, 18 * u, Ui.Dim, 2);
     }
 
     static void Header(string title, string sub)
@@ -650,7 +659,7 @@ public static class App
         }
         Ui.GlowTxt($"+{lastEp} EVOLUTION POINTS", Ui.W / 2f, y + 20 * u, 48 * u, Ui.Gold, Ui.Gold, 1);
         float bw = 320 * u, bh = 64 * u;
-        if (Ui.Button("retry", new Rectangle(Ui.W / 2f - bw - 10 * u, Ui.H - 160 * u, bw, bh), "RAMPAGE AGAIN", true, true)) { game = null; RebuildMenuTitan(); StartGame(); return; }
+        if (Ui.Button("retry", new Rectangle(Ui.W / 2f - bw - 10 * u, Ui.H - 160 * u, bw, bh), "RAMPAGE AGAIN", true, true)) { game = null; RebuildMenuTitan(); StartGame(lastFinal); return; }
         if (Ui.Button("gmenu", new Rectangle(Ui.W / 2f + 10 * u, Ui.H - 160 * u, bw, bh), "MAIN MENU")) BackToMenu();
     }
 
@@ -692,17 +701,20 @@ public static class App
     public static GameSession Game => game;
     public static void TestGo(Screen s) { if (s == Screen.Playing && game == null) StartGame(); else Go(s); }
     public static void TestQuit() => quit = true;
+    public static void TestStartFinal() => StartGame(true);
     static bool previewCam;
+    static float previewH;
     public static void TestPreviewEnemy(string name, float yaw)
     {
         previewCam = true;
         menu.Enemies.Clear();
-        var def = name == "KRONAXIS" ? EnemyTitan.Kronaxis : EnemyTitan.Skarrgoth;
+        var def = EnemyTitan.All.First(e => e.Name == name);
         var p = menu.Player;
         var e = new EnemyTitan(def, p.Pos + new Vector3(0, 0, 0), yaw) { Puppet = true };
         e.Pos.Y = World.Height(e.Pos.X, e.Pos.Z);
         menu.Enemies.Add(e);
-        p.Pos += new Vector3(0, -400, 0);
+        menu.HidePlayer = true;
+        previewH = 42f * def.Scale;
     }
     public static void TestPreview(string id, int form, float yaw)
     {

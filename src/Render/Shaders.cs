@@ -257,6 +257,11 @@ void main(){
         float big = noise(fragPos * 0.25);
         float scales = n1 * 0.6 + n2 * 0.4;
         albedo *= 0.86 + 0.18 * scales + 0.14 * (big - 0.5);
+        // weathered hide: dark crack network between armour plates, warm/cool mottling, pale worn ridges
+        float crack = abs(noise(fragPos * 0.55) - 0.5);
+        albedo *= mix(0.45, 1.0, smoothstep(0.0, 0.07, crack));
+        albedo *= mix(vec3(1.12, 0.98, 0.86), vec3(0.88, 0.98, 1.08), noise(fragPos * 0.09 + 3.0));
+        albedo = mix(albedo, albedo * 1.5 + 0.03, smoothstep(0.62, 0.85, n2) * 0.35);
         N = normalize(N + (vec3(noise(fragPos*3.2), noise(fragPos*3.2+11.0), noise(fragPos*3.2+23.0)) - 0.5) * 0.12);
         float vein = 1.0 - smoothstep(0.0, 0.05, abs(noise(fragPos * 0.17) - 0.5));
         float vein2 = 1.0 - smoothstep(0.0, 0.035, abs(noise(fragPos * 0.4 + 9.0) - 0.5));

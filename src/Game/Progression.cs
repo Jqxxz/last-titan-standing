@@ -93,6 +93,7 @@ public static class Progression
         new UpgradeDef { Id = "regen", Name = "REGENERATION", Desc = "+0.8 health per second per level", MaxLevel = 3, BaseCost = 4 },
         new UpgradeDef { Id = "pulse", Name = "NUCLEAR PULSE", Desc = "Unlocks a massive radial blast (E)", MaxLevel = 1, BaseCost = 8 },
         new UpgradeDef { Id = "rage", Name = "TITAN RAGE", Desc = "Unlocks a 10 s berserk state (E)", MaxLevel = 1, BaseCost = 6 },
+        new UpgradeDef { Id = "growth", Name = "GIGANTISM", Desc = "+10% size, +7% health and damage per level", MaxLevel = 5, BaseCost = 5 },
     };
 
     public static readonly SpecialDef[] Specials =
@@ -115,18 +116,18 @@ public static class Progression
         var st = new TitanStats
         {
             Def = d, Form = f, FormIndex = formIndex,
-            MaxHp = d.Hp * f.Hp * up("hide", 0.12f),
+            MaxHp = d.Hp * f.Hp * up("hide", 0.12f) * up("growth", 0.07f),
             MaxStamina = d.Stamina * up("endurance", 0.12f),
             StaminaRegen = 16 * up("endurance", 0.12f),
             MaxEnergy = d.Energy * f.Energy * up("reactor", 0.12f),
             EnergyRegen = 2.2f * up("reactor", 0.12f),
             Speed = d.Speed * (0.92f + f.Scale * 0.08f),
-            MeleeDmg = d.Melee * f.Dmg * up("claws", 0.15f),
-            BreathDmg = d.Breath * f.Dmg * up("breath", 0.15f),
+            MeleeDmg = d.Melee * f.Dmg * up("claws", 0.15f) * up("growth", 0.07f),
+            BreathDmg = d.Breath * f.Dmg * up("breath", 0.15f) * up("growth", 0.07f),
             BreathCooldown = 2.6f * (1 - 0.1f * s.Up("cooling")),
             EnergyDrain = 20f * (1 - 0.08f * s.Up("cooling")),
             Regen = 0.8f * s.Up("regen"),
-            Scale = d.Scale * f.Scale,
+            Scale = d.Scale * f.Scale * up("growth", 0.1f),
             Vein = f.Vein,
             Glow = Vector3.Lerp(d.Glow, f.GlowShift, f.GlowMix),
         };
@@ -136,4 +137,20 @@ public static class Progression
     }
 
     public static int EpForRun(long score, int bosses) => (int)(score / 2500) + bosses * 8;
+
+    /// <summary>How much of the game is unlocked (titans, every form of every titan, every mutation at max), 0..1.</summary>
+    public static float UnlockProgress(SaveData s)
+    {
+        int have = 0, total = 0;
+        foreach (var t in Titans)
+        {
+            total += 1 + (Forms.Length - 1);
+            if (s.TitansUnlocked.Contains(t.Id)) have++;
+            have += Math.Min(s.FormMax(t.Id), Forms.Length - 1);
+        }
+        foreach (var u in Upgrades) { total += u.MaxLevel; have += Math.Min(s.Up(u.Id), u.MaxLevel); }
+        return total == 0 ? 1 : have / (float)total;
+    }
+
+    public static bool FinalUnlocked(SaveData s) => UnlockProgress(s) >= 0.999f;
 }

@@ -49,22 +49,35 @@ public class QuadSpec
             H[up + 2] = new(x * 1.3f, 3.2f, z + (front ? 1 : -2));
         }
         Leg(QB.FLUp, 11, 16, true); Leg(QB.FRUp, -11, 16, true); Leg(QB.HLUp, 11, -14, false); Leg(QB.HRUp, -11, -14, false);
+        if (d.Style == 2) { H[QB.Neck] = new(0, 26, 25); H[QB.Head] = new(0, 25, 36); H[QB.Jaw] = new(0, 22.5f, 37); }
+        if (d.Style == 3)
+        {
+            // primal ape: upright knuckle-walker with huge arms
+            H[QB.Pelvis] = new(0, 24, -10); H[QB.Torso] = new(0, 32, -2); H[QB.Chest] = new(0, 40, 6);
+            H[QB.Neck] = new(0, 45, 10); H[QB.Head] = new(0, 48, 15); H[QB.Jaw] = new(0, 45, 17);
+            foreach (var (up, sx) in new[] { (QB.FLUp, 1f), (QB.FRUp, -1f) })
+            { H[up] = new(sx * 14, 42, 7); H[up + 1] = new(sx * 19, 26, 10); H[up + 2] = new(sx * 18, 4, 13); }
+            foreach (var (up, sx) in new[] { (QB.HLUp, 1f), (QB.HRUp, -1f) })
+            { H[up] = new(sx * 9, 22, -10); H[up + 1] = new(sx * 11, 12, -4); H[up + 2] = new(sx * 11, 3.2f, -9); }
+        }
         for (int i = 0; i < 4; i++)
         {
             int up = QB.LegUp[i];
             q.UpLen[i] = (H[up + 1] - H[up]).Length();
             q.LowLen[i] = (H[up + 2] - H[up + 1]).Length();
         }
-        for (int i = 0; i < QB.TailN; i++) H[QB.Tail0 + i] = TailJoint(i);
-        q.TailTip = TailJoint(QB.TailN);
-        q.Eyes[0] = H[QB.Head] + new Vector3(3.5f, 1.4f, 5.4f);
-        q.Eyes[1] = H[QB.Head] + new Vector3(-3.5f, 1.4f, 5.4f);
-        q.Mouth = H[QB.Head] + new Vector3(0, -2.5f, 14);
+        float tl = d.Style == 2 ? 1.25f : 1f;
+        for (int i = 0; i < QB.TailN; i++) H[QB.Tail0 + i] = d.Style == 3 ? new Vector3(0, 22, -14 - i * 0.6f) : TailJoint(i) * new Vector3(1, 1, tl);
+        q.TailTip = d.Style == 3 ? new Vector3(0, 22, -18) : TailJoint(QB.TailN) * new Vector3(1, 1, tl);
+        q.Eyes[0] = H[QB.Head] + (d.Style == 3 ? new Vector3(2.4f, 1.4f, 5.2f) : new Vector3(3.5f, 1.4f, 5.4f));
+        q.Eyes[1] = H[QB.Head] + (d.Style == 3 ? new Vector3(-2.4f, 1.4f, 5.2f) : new Vector3(-3.5f, 1.4f, 5.4f));
+        q.Mouth = H[QB.Head] + (d.Style == 3 ? new Vector3(0, -3, 8) : new Vector3(0, -2.5f, 14));
 
         // crystal growths along the back and tail (seeded per titan)
         var r = new Random(d.Name.GetHashCode());
         float R() => (float)r.NextDouble();
-        for (int i = 0; i < 22; i++)
+        int crystals = d.Style switch { 1 => 30, 2 => 16, 3 => 0, _ => 22 };
+        for (int i = 0; i < crystals; i++)
         {
             float z = -22 + R() * 42, x = (R() * 2 - 1) * 9;
             int bone = z > 8 ? QB.Chest : z > -6 ? QB.Torso : QB.Pelvis;
@@ -72,13 +85,13 @@ public class QuadSpec
             var dir = Vector3.Normalize(new Vector3(x * 0.06f, 1, (R() - 0.6f) * 0.6f));
             q.Crystals.Add((bone, new Vector3(x, y, z), dir, 0.8f + R() * 1.1f));
         }
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < (d.Style == 3 ? 0 : 5); i++)
         {
             var tj = Vector3.Lerp(TailJoint(i), TailJoint(i + 1), 0.5f);
             q.Crystals.Add((QB.Tail0 + i, tj + new Vector3(0, TailR(i) * 0.85f, 0), Vector3.Normalize(new Vector3(0, 1, -0.4f)), 0.9f - i * 0.12f));
         }
         var club = q.TailTip;
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < (d.Style == 3 ? 0 : 5); i++)
         {
             float a = i * 1.256f;
             q.Crystals.Add((QB.Tail0 + QB.TailN - 1, club + new Vector3(MathF.Cos(a) * 4, 3 + MathF.Sin(a) * 2, 0), Vector3.Normalize(new Vector3(MathF.Cos(a), 0.6f + MathF.Sin(a) * 0.4f, -0.3f)), 0.7f));
@@ -92,14 +105,73 @@ public class QuadSpec
     static Vector3 TailJoint(int i) => new(0, 20 - i * 2.0f, -26 - i * 7.2f);
     static float TailR(float i) => MX.Lerp(8.5f, 3.2f, i / QB.TailN);
 
+    static MeshBaker.Model SculptApe(EnemyDef d, QuadSpec q)
+    {
+        var m = new MeshBaker.Model { BumpScale = 2.6f };
+        var H = q.Heads;
+        var F = d.Skin;                                  // fur
+        var Sk = new Vector3(0.32f, 0.25f, 0.21f);       // face, chest and hands
+        var hd = H[QB.Head];
+        // torso: huge chest and shoulders, narrow hips
+        m.Ellipsoid(QB.Pelvis, H[QB.Pelvis], new(10, 9, 9), F, 3f, null, 1.5f);
+        m.Ellipsoid(QB.Torso, H[QB.Torso] + new Vector3(0, 0, 1), new(12, 11, 10), F, 4f, null, 1.5f);
+        m.Ellipsoid(QB.Chest, H[QB.Chest], new(17, 12, 11), F, 4f, null, 1.5f);
+        m.Ellipsoid(QB.Chest, H[QB.Chest] + new Vector3(0, 6, -4), new(14, 7, 9), F, 3f, null, 1.5f);      // trapezius hump
+        foreach (float sx in new[] { -1f, 1f })
+            m.Ellipsoid(QB.Chest, H[QB.Chest] + new Vector3(sx * 6, -1, 6), new(6.5f, 6.5f, 4), Sk, 2f, null, 0.4f);  // pecs
+        m.Ellipsoid(QB.Torso, H[QB.Torso] + new Vector3(0, -1, 7), new(8, 9, 4), Sk * 0.9f, 2.5f, null, 0.4f);     // belly skin
+        // head: crest, brow ridge, muzzle, jaw, ears
+        m.Cone(QB.Neck, H[QB.Neck] + new Vector3(0, -2, -2), hd + new Vector3(0, -1, -1), 8.5f, 6.8f, F, 3f, 1.5f);
+        m.Ellipsoid(QB.Head, hd + new Vector3(0, 1, 0), new(6.5f, 6.8f, 6.5f), F, 2f, null, 1.5f);
+        m.Ellipsoid(QB.Head, hd + new Vector3(0, 6, -1.5f), new(1.6f, 3.2f, 5.5f), F, 1.6f, null, 1.5f);           // sagittal crest
+        m.Ellipsoid(QB.Head, hd + new Vector3(0, 2.4f, 4.8f), new(6.6f, 1.6f, 2.4f), Sk * 0.8f, 1.2f, null, 0.3f); // brow ridge
+        m.Ellipsoid(QB.Head, hd + new Vector3(0, -1.2f, 5.6f), new(5.0f, 3.8f, 4.4f), Sk, 1.6f, null, 0.3f);       // muzzle
+        m.Ellipsoid(QB.Jaw, H[QB.Jaw] + new Vector3(0, -1, 3.2f), new(4.6f, 2.4f, 4.2f), Sk * 0.9f, 1.4f, null, 0.3f);
+        m.Carve(QB.Head, hd + new Vector3(0, -2.6f, 7.2f), new(3.8f, 0.45f, 3.5f), 0.35f);
+        m.Carve(QB.Head, q.Eyes[0], new(1.0f, 0.75f, 0.9f), 0.35f);
+        m.Carve(QB.Head, q.Eyes[1], new(1.0f, 0.75f, 0.9f), 0.35f);
+        m.Carve(QB.Head, hd + new Vector3(1.1f, 0.4f, 9.6f), new(0.7f, 0.6f, 0.6f), 0.3f);
+        m.Carve(QB.Head, hd + new Vector3(-1.1f, 0.4f, 9.6f), new(0.7f, 0.6f, 0.6f), 0.3f);
+        foreach (float sx in new[] { -1f, 1f })
+        {
+            m.Ellipsoid(QB.Head, hd + new Vector3(sx * 6.4f, 1.6f, 0), new(1.1f, 1.8f, 1.0f), Sk, 0.8f, null, 0.2f);  // ears
+            for (int i = 0; i < 2; i++)                                                                                // fangs
+                m.Cone(QB.Head, hd + new Vector3(sx * (2.4f - i), -2.4f, 7 + i), hd + new Vector3(sx * (2.4f - i), -4.4f, 7.2f + i), 0.55f, 0.06f, new Vector3(0.8f, 0.75f, 0.65f), 0.2f, 0);
+        }
+        // arms: massive shoulders and forearms, knuckles
+        foreach (var (up, sx) in new[] { (QB.FLUp, 1f), (QB.FRUp, -1f) })
+        {
+            m.Ellipsoid(up, H[up], new(8.5f, 8.5f, 8.5f), F, 3.5f, null, 1.5f);
+            m.Cone(up, H[up], H[up + 1], 6.8f, 5.2f, F, 2.5f, 1.5f);
+            m.Ellipsoid(up, Vector3.Lerp(H[up], H[up + 1], 0.45f), new(6.6f, 7.5f, 6.6f), F, 2.5f, null, 1.5f);
+            m.Cone(up + 1, H[up + 1], H[up + 2], 5.6f, 4.4f, F, 2f, 1.5f);
+            m.Ellipsoid(up + 1, Vector3.Lerp(H[up + 1], H[up + 2], 0.3f), new(5.6f, 6.5f, 5.8f), F, 2f, null, 1.5f);
+            var hand = H[up + 2];
+            m.Ellipsoid(up + 2, hand + new Vector3(0, -0.6f, 1.2f), new(4.8f, 3.2f, 5.0f), Sk * 0.7f, 1.4f, null, 0.3f);
+            for (int k = 0; k < 4; k++)
+                m.Ellipsoid(up + 2, hand + new Vector3((k - 1.5f) * 2.2f, -2.4f, 4.4f), new(1.3f, 1.2f, 1.5f), Sk * 0.65f, 0.6f, null, 0.2f);
+        }
+        foreach (var (up, sx) in new[] { (QB.HLUp, 1f), (QB.HRUp, -1f) })
+        {
+            m.Cone(up, H[up], H[up + 1], 6.6f, 5.0f, F, 3f, 1.5f);
+            m.Cone(up + 1, H[up + 1], H[up + 2], 4.8f, 3.8f, F, 2f, 1.5f);
+            m.Ellipsoid(up + 2, H[up + 2] + new Vector3(0, -1.5f, 2.5f), new(4.6f, 2.4f, 7), Sk * 0.7f, 1.6f, null, 0.3f);
+        }
+        m.Prepare();
+        return m;
+    }
+
     static MeshBaker.Model Sculpt(EnemyDef d, QuadSpec q)
     {
+        if (d.Style == 3) return SculptApe(d, q);
         var m = new MeshBaker.Model { BumpScale = 1.6f };
         var H = q.Heads;
         var S = d.Skin; var Bl = d.Skin * 1.6f; var Arm = d.Skin * 0.75f; var Iv = new Vector3(0.75f, 0.7f, 0.6f);
+        float wf = d.Style == 1 ? 1.18f : d.Style == 2 ? 0.82f : 1f;   // body width
+        float hornK = d.Style == 1 ? 1.6f : d.Style == 2 ? 0.7f : 1f;
         // body
         m.Ellipsoid(QB.Pelvis, new(0, 21, -13), new(11, 10, 13), S, 3f);
-        m.Ellipsoid(QB.Torso, new(0, 22.5f, 0), new(13, 12, 15), S, 4f);
+        m.Ellipsoid(QB.Torso, new(0, 22.5f, 0), new(13 * wf, 12, 15), S, 4f);
         m.Ellipsoid(QB.Chest, new(0, 25, 13), new(14, 13.5f, 12), S, 4f);
         m.Ellipsoid(QB.Torso, new(0, 15, 2), new(10, 6, 20), Bl, 3f, null, 0.4f);
         // armour osteoderms along the back
@@ -113,7 +185,7 @@ public class QuadSpec
             m.Ellipsoid(bone, new(-7.5f, y - 3.2f, z + 0.8f), new(4.0f, 1.4f, 2.6f), Arm, 0.9f, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.5f), 0.2f);
         }
         // neck & head
-        m.Cone(QB.Neck, new(0, 26, 19), new(0, 24, 29), 8.5f, 6.5f, S, 3f);
+        m.Cone(QB.Neck, new(0, 26, 19), H[QB.Head] + new Vector3(0, 1, -3), 8.5f * wf, 6.5f, S, 3f);
         var hd = H[QB.Head];
         m.Ellipsoid(QB.Head, hd + new Vector3(0, 0.5f, 1), new(5.8f, 4.6f, 7.2f), S, 2f);
         m.Cone(QB.Head, hd + new Vector3(0, -0.4f, 4), hd + new Vector3(0, -1.8f, 14.5f), 4.3f, 2.4f, S, 1.4f);
@@ -126,7 +198,7 @@ public class QuadSpec
         {
             // swept-back horns
             var hb = hd + new Vector3(sx * 4.6f, 3.2f, 0);
-            m.Cone(QB.Head, hb, hb + new Vector3(sx * 3.2f, 4.5f, -5.5f), 1.9f, 1.1f, Iv, 0.6f, 0);
+            m.Cone(QB.Head, hb, hb + new Vector3(sx * 3.2f, 4.5f, -5.5f) * hornK, 1.9f * MathF.Sqrt(hornK), 1.1f, Iv, 0.6f, 0);
             m.Cone(QB.Head, hb + new Vector3(sx * 3.2f, 4.5f, -5.5f), hb + new Vector3(sx * 4.2f, 9f, -12f), 1.1f, 0.1f, Iv, 0.3f, 0);
             // tusks
             var tb = H[QB.Jaw] + new Vector3(sx * 3.6f, -0.5f, 7.5f);
@@ -232,7 +304,15 @@ public partial class EnemyTitan
             for (int i = 0; i < 2; i++)
             {
                 var f = qfeet[i];
-                f.Cur = Vector3.Lerp(f.Plant, Pos + Vector3.Transform(new Vector3(qs.Heads[QB.LegUp[i] + 2].X * 1.2f, 22 * rearUp, 26) * s, qy), rearUp);
+                var raised = new Vector3(qs.Heads[QB.LegUp[i] + 2].X * 1.2f, 22 * rearUp, 26);
+                if (Def.Style == 3)
+                {
+                    // the ape stands up; in the slam wind-up it pounds its chest
+                    float beat = State == St.Windup && Attack == Atk.Slam ? MathF.Max(0, MathF.Sin(time * 16 + i * MathF.PI)) : 0;
+                    raised = new Vector3((i == 0 ? 7 : -7) + beat * (i == 0 ? -2 : 2), 30 * rearUp, 20 - beat * 6);
+                    if (beat > 0.95f && MX.Chance(0.25f)) { Sfx.Play(Snd.Punch, 0.8f, 0.55f, Pos, 0.12f); CameraRig.ShakeAt(Pos, 0.25f); }
+                }
+                f.Cur = Vector3.Lerp(f.Plant, Pos + Vector3.Transform(raised * s, qy), rearUp);
             }
         if (!emerging && State != St.Dead && rearUp < 0.3f)
         {

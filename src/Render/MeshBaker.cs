@@ -117,6 +117,7 @@ public static class MeshBaker
     {
         public readonly List<Prim> Prims = new();
         public float BumpScale = 0.9f;
+        public float Rugged;          // coarse armour-plate layer on top of the fine scales
         public Vector3 BoundsMin, BoundsMax;
 
         public void Ellipsoid(int bone, Vector3 c, Vector3 r, Vector3 col, float blend = 1.5f, Quaternion? q = null, float bump = 1f)
@@ -174,6 +175,7 @@ public static class MeshBaker
             {
                 float s = Scales(p * BumpScale);
                 d += (s - 0.55f) * 0.11f * bump / BumpScale;
+                if (Rugged > 0) d += (Scales(p * 0.42f) - 0.55f) * Rugged * bump;
             }
             return d;
         }

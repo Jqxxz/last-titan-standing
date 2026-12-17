@@ -14,11 +14,12 @@ public class AutoTest
     long scoreAtBoss;
     long vertSum; int vertN;
 
-    public AutoTest(string dir, bool bosses = false, bool preview = false)
+    public AutoTest(string dir, bool bosses = false, bool preview = false, bool final = false)
     {
         this.dir = dir;
         if (bosses) { BossScript(); return; }
         if (preview) { PreviewScript(); return; }
+        if (final) { FinalScript(); return; }
         Directory.CreateDirectory(dir);
         foreach (var f in Directory.GetFiles(dir, "*.png")) File.Delete(f);
         if (File.Exists(Path.Combine(dir, "log.txt"))) File.Delete(Path.Combine(dir, "log.txt"));
@@ -89,6 +90,25 @@ public class AutoTest
         At(62f, "quit", () => { Report(); App.TestQuit(); });
     }
 
+    void FinalScript()
+    {
+        Directory.CreateDirectory(dir);
+        foreach (var f in Directory.GetFiles(dir, "*.png")) File.Delete(f);
+        At(1f, "final", () => { App.TestStartFinal(); GameInput.Scripted = true; });
+        Shot(6f, "f01_magorr_intro");
+        At(11f, "face", () => FaceBoss());
+        Shot(12f, "f02_magorr");
+        At(12.5f, "breath", () => { FaceBoss(); App.Game.Player.Energy = 999; GameInput.ScriptSet(Act.Breath, true); });
+        Shot(15f, "f03_breath_magorr");
+        At(16f, "breath off", () => GameInput.ScriptSet(Act.Breath, false));
+        At(17f, "log", () => LogState("final fight"));
+        Shot(22f, "f04_magorr_attack");
+        At(24f, "kill", () => HitBoss(1.2f));
+        Shot(31f, "f05_final_victory");
+        At(32f, "log", () => LogState("final won"));
+        At(33f, "quit", () => { GameInput.Scripted = false; App.TestBackToMenu(); Report(); App.TestQuit(); });
+    }
+
     void PreviewScript()
     {
         Directory.CreateDirectory(dir);
@@ -106,7 +126,7 @@ public class AutoTest
             Shot(t0 + 3.6f, $"p_{tid}_back");
             t0 += 4f;
         }
-        foreach (var en in new[] { "SKARRGOTH", "KRONAXIS" })
+        foreach (var en in new[] { "SKARRGOTH", "ZHARAK", "SERRAKH", "KRONAXIS", "MAGORR" })
         {
             string n = en;
             At(t0, "enemy " + n, () => App.TestPreviewEnemy(n, -MathF.PI * 0.5f));
@@ -142,18 +162,21 @@ public class AutoTest
         Shot(24.6f, "b04_boss1_death");
         At(29f, "log", () => LogState("after boss1"));
         At(30f, "summon2", () => { App.Game.Score += 60000; });
-        Shot(33f, "b05_boss2_intro");
-        At(37.5f, "face", () => FaceBoss());
-        At(38f, "breath", () => { FaceBoss(); App.Game.Player.Energy = 999; GameInput.ScriptSet(Act.Breath, true); });
-        Shot(40f, "b06_boss2_fight");
-        At(41f, "breath off", () => GameInput.ScriptSet(Act.Breath, false));
-        At(41.5f, "log", () => LogState("boss2 after breath"));
-        Shot(45f, "b07_boss2_attack");
-        At(46f, "kill2", () => HitBoss(1.5f));
-        Shot(50.5f, "b08_victory");
-        At(53f, "log", () => LogState("victory"));
-        At(54f, "menu", () => { GameInput.Scripted = false; App.TestBackToMenu(); });
-        At(55f, "quit", () => { Report(); App.TestQuit(); });
+        Shot(35.5f, "b05b_zharak");
+        At(36f, "kill zharak", () => HitBoss(1.2f));
+        At(41.5f, "summon3", () => { App.Game.Score += 60000; });
+        Shot(45.0f, "b05_boss2_intro");
+        At(49.5f, "face", () => FaceBoss());
+        At(50.0f, "breath", () => { FaceBoss(); App.Game.Player.Energy = 999; GameInput.ScriptSet(Act.Breath, true); });
+        Shot(52.0f, "b06_boss2_fight");
+        At(53.0f, "breath off", () => GameInput.ScriptSet(Act.Breath, false));
+        At(53.5f, "log", () => LogState("boss2 after breath"));
+        Shot(57.0f, "b07_boss2_attack");
+        At(58.0f, "kill2", () => HitBoss(1.5f));
+        Shot(62.5f, "b08_victory");
+        At(65.0f, "log", () => LogState("victory"));
+        At(66.0f, "menu", () => { GameInput.Scripted = false; App.TestBackToMenu(); });
+        At(67.0f, "quit", () => { Report(); App.TestQuit(); });
     }
 
     static void FaceUnit()
