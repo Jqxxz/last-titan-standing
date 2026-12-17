@@ -356,7 +356,20 @@ public static class App
         Ui.Txt($"EVOLUTION POINTS  {save.EvolutionPoints}", x, by, 24 * u, Ui.Gold);
         Ui.Txt($"BEST  {save.BestScore:N0}     CAREER  {save.CareerScore:N0}     TITANS SLAIN  {save.TitansDefeated}", x, by + 32 * u, 20 * u, Ui.Dim);
         if (lastEp > 0 && screenT < 8) Ui.Txt($"+{lastEp} EP earned last run", x, by - 34 * u, 22 * u, Ui.A(Ui.Cyan, MX.Sat(8 - screenT)));
-        Ui.Txt("v1.5", Ui.W - 20 * u, Ui.H - 34 * u, 18 * u, Ui.Dim, 2);
+        Ui.Txt("v1.6", Ui.W - 20 * u, Ui.H - 34 * u, 18 * u, Ui.Dim, 2);
+        string[] tips =
+        {
+            "TIP: Dash (CTRL) through an attack at the last moment for a PERFECT DODGE and a burst of slow motion.",
+            "TIP: Press F while in the air to ground pound everything below you.",
+            "TIP: Hit a titan while it winds up an attack to COUNTER and stagger it.",
+            "TIP: Contracts pay bonus points and extra Evolution Points. Watch the top left.",
+            "TIP: Fuel depots at the harbor explode in chain reactions.",
+            "TIP: Toppled skyscrapers drop glowing orbs: blue for energy, green for health.",
+            "TIP: Combos of 25, 50, 100 and more pay huge bonuses. Keep wrecking!",
+        };
+        string tip = tips[(int)(Raylib.GetTime() / 7) % tips.Length];
+        float ta = MathF.Min(1, MathF.Min((float)(Raylib.GetTime() % 7), 7 - (float)(Raylib.GetTime() % 7)) * 2);
+        Ui.Txt(tip, Ui.W / 2f, Ui.H - 40 * u, 19 * u, Ui.A(Ui.Text, ta * 0.85f), 1);
     }
 
     static void Header(string title, string sub)
@@ -611,7 +624,7 @@ public static class App
         {
             ("W A S D", "Move"), ("MOUSE", "Camera"), ("SHIFT", "Sprint (uses stamina)"), ("SPACE", "Jump - heavy landing shockwave"),
             ("LEFT CLICK", "Claw combo: swipe, swipe, smash"), ("RIGHT CLICK (HOLD)", "Charge and fire atomic breath, aim with the camera"),
-            ("Q", "Tail whip - hits everything around you"), ("F", "Ground stomp - shockwave"), ("E", "Use special ability"),
+            ("Q", "Tail whip - hits everything around you"), ("F", "Ground stomp - shockwave (in the air: ground pound)"), ("CTRL / C / MOUSE 4", "Dash - dodge through attacks for a perfect dodge"), ("E", "Use special ability"),
             ("TAB / MOUSE WHEEL", "Switch special ability"), ("R", "Roar - restores energy, makes the military falter"),
             ("ESC / P", "Pause"), ("F11", "Toggle fullscreen"), ("F12", "Screenshot to Pictures"),
         };
@@ -624,6 +637,7 @@ public static class App
             y += 46 * u;
         }
         Ui.Txt("Destroying things builds a combo. Keep wrecking within 4 seconds to raise the multiplier.", x, y + 20 * u, 20 * u, Ui.Dim);
+        Ui.Txt("Bosses: hit them during a wind-up to counter. Red rings on the ground mark where they will land.", x, y + 48 * u, 20 * u, Ui.Dim);
         if (Ui.Button("cback", new Rectangle(Ui.W - 300 * u, Ui.H - 120 * u, 220 * u, 64 * u), "BACK") || (BackPressed() && screenT > 0.1f)) Go(controlsBack);
     }
 
@@ -632,7 +646,8 @@ public static class App
         float u = Ui.U;
         Raylib.DrawRectangle(0, 0, Ui.W, Ui.H, new Color(0, 0, 0, 160));
         Ui.GlowTxt("PAUSED", Ui.W / 2f, Ui.H * 0.2f, 100 * u, Color.White, Ui.Accent, 1);
-        Ui.Txt($"SCORE {game.Score:N0}    -    EP IF YOU QUIT NOW: {Progression.EpForRun(game.Score, game.BossesKilled)}", Ui.W / 2f, Ui.H * 0.2f + 110 * u, 24 * u, Ui.Gold, 1);
+        Ui.Txt($"SCORE {game.Score:N0}    -    EP IF YOU QUIT NOW: {game.EpNow}", Ui.W / 2f, Ui.H * 0.2f + 110 * u, 24 * u, Ui.Gold, 1);
+        Ui.Txt($"TIME {TimeSpan.FromSeconds(game.Time):m\\:ss}    BEST COMBO {game.MaxCombo}    CONTRACTS {game.ContractsDone}    TITANS SLAIN {game.BossesKilled}", Ui.W / 2f, Ui.H * 0.2f + 146 * u, 20 * u, Ui.Text, 1);
         float bw = 420 * u, bh = 66 * u, x = Ui.W / 2f - bw / 2, y = Ui.H * 0.42f;
         if (Ui.Button("resume", new Rectangle(x, y, bw, bh), "RESUME") || (GameInput.Pressed(Act.Pause) && screenT > 0.1f)) { Go(Screen.Playing); return; }
         if (Ui.Button("psettings", new Rectangle(x, y + bh + 14 * u, bw, bh), "SETTINGS")) { settingsBack = Screen.Paused; screen = Screen.Settings; screenT = 0; }
@@ -646,14 +661,16 @@ public static class App
         Raylib.DrawRectangle(0, 0, Ui.W, Ui.H, new Color(0, 0, 0, (int)(170 * MX.Sat(screenT))));
         bool won = game.Victory;
         float pw = 760 * u;
-        Ui.PanelBox(new Rectangle(Ui.W / 2f - pw / 2, Ui.H * 0.3f - 20 * u, pw, 400 * u), new Color(6, 9, 14, 225));
+        Ui.PanelBox(new Rectangle(Ui.W / 2f - pw / 2, Ui.H * 0.3f - 20 * u, pw, 500 * u), new Color(6, 9, 14, 225));
+        if (game.NewBest) Ui.Txt("NEW PERSONAL BEST!", Ui.W / 2f, Ui.H * 0.3f - 60 * u, 30 * u, Ui.A(Ui.Gold, 0.6f + 0.4f * MathF.Sin(screenT * 6)), 1, true);
         Ui.GlowTxt(won ? "A LEGEND FALLS" : "YOUR REIGN HAS ENDED", Ui.W / 2f, Ui.H * 0.16f, 90 * u, Color.White, won ? Ui.Gold : Ui.Danger, 1);
         float y = Ui.H * 0.33f;
         (string, string)[] rows =
         {
             ("DESTRUCTION SCORE", game.Score.ToString("N0")), ("BUILDINGS DESTROYED", game.BuildingsDestroyed.ToString()),
             ("MILITARY DESTROYED", game.UnitsDestroyed.ToString()), ("TITANS SLAIN", game.BossesKilled.ToString()),
-            ("BEST COMBO", game.MaxCombo.ToString()), ("TIME SURVIVED", TimeSpan.FromSeconds(game.Time).ToString(@"m\:ss")),
+            ("BEST COMBO", game.MaxCombo.ToString()), ("CONTRACTS", game.ContractsDone.ToString()),
+            ("PERFECT DODGES", game.Player.PerfectDodges.ToString()), ("TIME SURVIVED", TimeSpan.FromSeconds(game.Time).ToString(@"m\:ss")),
         };
         foreach (var (a, b) in rows)
         {

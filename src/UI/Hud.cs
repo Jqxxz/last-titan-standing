@@ -34,6 +34,7 @@ public static class Hud
         var hpCol = hpF > 0.5f ? new Color(80, 220, 120, 255) : hpF > 0.25f ? new Color(240, 190, 60, 255) : Ui.Danger;
         Ui.Bar(x, y, bw, 20 * u, hpF, hpCol, null, hpGhost);
         Ui.Txt($"HEALTH  {p.Hp:0} / {p.St.MaxHp:0}", x + 6 * u, y + 1 * u, 17 * u, Color.White);
+        if (hpF < 0.25f && !p.Dead) Ui.Txt("CRITICAL - GRAB GREEN ORBS", x + bw + 12 * u, y + 1 * u, 17 * u, Ui.A(Ui.Danger, 0.55f + 0.45f * MathF.Sin(g.Time * 8)));
         y += 30 * u;
         Ui.Bar(x, y, bw * 0.82f, 10 * u, p.Stamina / p.St.MaxStamina, new Color(240, 200, 80, 255));
         Ui.Txt("STAMINA", x + bw * 0.82f + 10 * u, y - 5 * u, 17 * u, Ui.Dim);
@@ -55,6 +56,7 @@ public static class Hud
             ("F", "STOMP", MathF.Max(0, p.StompCd) / 6f, p.Cur == Move.Stomp, p.Stamina >= 22),
             ("E", sp0.Name.Split(' ')[^1], MathF.Max(0, p.SpecialCd) / sp0.Cooldown, p.Cur == Move.Special || (sp0.Id == "rage" && p.Raging), p.Energy >= sp0.Energy),
             ("R", "ROAR", MathF.Max(0, p.RoarCd) / 14f, p.Cur == Move.Roar, true),
+            ("CTRL", "DASH", MathF.Max(0, p.DashCd) / PlayerTitan.DashCooldown, p.DashT > 0, p.Stamina >= 18),
         };
         float startX = cx - sp * (abil.Length - 1) / 2f;
         for (int i = 0; i < abil.Length; i++)
@@ -72,7 +74,8 @@ public static class Hud
             if (i == 1 && p.Breath == BreathState.Charging)
                 Raylib.DrawRing(c, r + 4 * u, r + 9 * u, -90, -90 + 360 * MX.Sat(p.BreathT / PlayerTitan.ChargeTime), 48, gc);
         }
-        if (p.St.Specials.Count > 1) Ui.Txt("TAB / WHEEL: switch special", cx + sp * 2, cy - r - 28 * u, 15 * u, Ui.Dim, 1);
+        if (p.St.Specials.Count > 1) Ui.Txt("TAB / WHEEL: switch special", startX + sp * 4, cy - r - 28 * u, 15 * u, Ui.Dim, 1);
+        if (!p.Grounded && !p.Pounding && !p.Dead) Ui.Txt("F  GROUND POUND", cx, cy - r - 58 * u, 22 * u, Ui.A(Ui.Gold, 0.6f + 0.4f * MathF.Sin(g.Time * 12)), 1, true);
 
         // ---------- score (top right) ----------
         scoreShown = MX.Damp(scoreShown, g.Score, 8, dt);
@@ -96,8 +99,24 @@ public static class Hud
             Ui.Diamond(new Vector2(130 * u + i * 26 * u, 37 * u), 9 * u, i < g.Heat ? Ui.Danger : new Color(80, 60, 60, 255), i < g.Heat);
         Ui.Txt(g.Objective, 40 * u, 58 * u, 21 * u, Ui.Text);
 
-        // ---------- feed (left) ----------
+        // ---------- contract ----------
         float fy = 150 * u;
+        var ct = g.Contract;
+        if (ct != null)
+        {
+            float a = ct.Done || ct.Failed ? MX.Sat(ct.EndT) : 1;
+            var cc0 = ct.Done ? Ui.Gold : ct.Failed ? Ui.Danger : Ui.Cyan;
+            Raylib.DrawRectangleGradientH(0, (int)(96 * u), (int)(520 * u), (int)(86 * u), new Color(0, 0, 0, (int)(150 * a)), new Color(0, 0, 0, 0));
+            Ui.Txt(ct.Done ? "CONTRACT COMPLETE" : ct.Failed ? "CONTRACT FAILED" : "CONTRACT", 40 * u, 104 * u, 16 * u, Ui.A(cc0, a));
+            Ui.Txt(ct.Name, 40 * u, 124 * u, 22 * u, Ui.A(Color.White, a), 0, true);
+            float cf0 = MX.Sat(ct.Progress / (float)ct.Target);
+            Ui.Bar(40 * u, 154 * u, 300 * u, 8 * u, cf0, Ui.A(cc0, a));
+            Ui.Txt($"{Math.Min(ct.Progress, ct.Target)} / {ct.Target}", 350 * u, 148 * u, 17 * u, Ui.A(Ui.Text, a));
+            if (!ct.Done && !ct.Failed) Ui.Txt($"{MathF.Ceiling(ct.Time):0}s", 440 * u, 148 * u, 17 * u, ct.Time < 10 ? Ui.A(Ui.Danger, 0.6f + 0.4f * MathF.Sin(g.Time * 10)) : Ui.Text);
+            fy = 196 * u;
+        }
+
+        // ---------- feed (left) ----------
         foreach (var f in g.Feed)
         {
             float a = MX.Sat(f.t);
@@ -131,7 +150,10 @@ public static class Hud
             Ui.Txt(boss.Def.Title + (boss.Enraged ? "  -  ENRAGED" : ""), W / 2f, by - 26 * u, 18 * u, boss.Enraged ? Ui.Danger : Ui.Dim, 1);
             Ui.Bar(bx, by, bwid, 16 * u, bf, boss.Enraged ? Ui.Mix(Ui.Danger, bc, 0.5f + 0.5f * MathF.Sin(g.Time * 8)) : bc, null, bossGhost);
             for (int i = 1; i < 10; i++) Raylib.DrawLineEx(new Vector2(bx + bwid * i / 10f, by), new Vector2(bx + bwid * i / 10f, by + 16 * u), 1, new Color(0, 0, 0, 120));
-            if (boss.State == EnemyTitan.St.Stagger) Ui.Txt("STAGGERED", W / 2f, by + 22 * u, 20 * u, Ui.Gold, 1);
+            if (!boss.Enraged) { Raylib.DrawRectangleV(new Vector2(bx + bwid * 0.5f - 2 * u, by - 5 * u), new Vector2(4 * u, 26 * u), Ui.Danger); }
+            Ui.Txt($"{boss.Hp:N0} / {boss.Def.Hp:N0}", bx + bwid, by + 20 * u, 16 * u, Ui.Text, 2);
+            if (boss.State == EnemyTitan.St.Stagger) Ui.Txt("STAGGERED - PUNISH IT!", W / 2f, by + 22 * u, 20 * u, Ui.Gold, 1);
+            else if (boss.State == EnemyTitan.St.Windup && boss.Attack != EnemyTitan.Atk.Roar) Ui.Txt("HIT IT NOW TO COUNTER", W / 2f, by + 22 * u, 18 * u, Ui.A(Ui.Cyan, 0.6f + 0.4f * MathF.Sin(g.Time * 14)), 1);
             // off-screen indicator
             var toB = boss.BodyCenter - cam.Position;
             if (Vector3.Dot(toB, cf) < 0 || !OnScreen(Raylib.GetWorldToScreen(boss.BodyCenter, cam)))
@@ -153,10 +175,23 @@ public static class Hud
         if (g.ToastT > 0 && g.Toast != null)
         {
             float a = MX.Sat(g.ToastT * 2);
-            Ui.Txt(g.Toast, W / 2f, H * 0.28f, (g.ToastWarn ? 24 : 36) * u, Ui.A(g.ToastWarn ? new Color(255, 150, 120, 255) : Color.White, a), 1, !g.ToastWarn);
+            Ui.Txt(g.Toast, W / 2f, H * 0.22f, (g.ToastWarn ? 24 : 36) * u, Ui.A(g.ToastWarn ? new Color(255, 150, 120, 255) : Color.White, a), 1, !g.ToastWarn);
         }
 
         DrawRadar(g, u);
+
+        // ---------- banner (milestones, contracts, phases) ----------
+        if (g.BannerT > 0 && g.Banner != null)
+        {
+            float k = 2.6f - g.BannerT;
+            float a = MX.Sat(g.BannerT * 1.8f) * MX.Sat(k * 6);
+            float pop = 1 + 0.35f * MathF.Max(0, 1 - k * 5);
+            float by2 = H * 0.33f;
+            Raylib.DrawRectangleGradientH(0, (int)(by2 - 14 * u), W / 2, (int)(120 * u), new Color(0, 0, 0, 0), new Color(0, 0, 0, (int)(140 * a)));
+            Raylib.DrawRectangleGradientH(W / 2, (int)(by2 - 14 * u), W / 2, (int)(120 * u), new Color(0, 0, 0, (int)(140 * a)), new Color(0, 0, 0, 0));
+            Ui.GlowTxt(g.Banner, W / 2f, by2, 64 * u * pop, Ui.A(Color.White, a), Ui.A(g.BannerCol, a), 1);
+            if (g.BannerSub != null) Ui.Txt(g.BannerSub, W / 2f, by2 + 72 * u, 24 * u, Ui.A(g.BannerCol, a), 1);
+        }
 
         DrawVictory(g, u, gc);
 
@@ -164,11 +199,11 @@ public static class Hud
         if (g.Time < 14f)
         {
             float a = MX.Sat(g.Time - 0.5f) * MX.Sat((14f - g.Time) / 2f);
-            string[] lines = { "WASD  move     MOUSE  look     SHIFT  sprint     SPACE  jump",
-                               "LMB  claw combo     HOLD RMB  atomic breath     Q  tail whip     F  stomp",
-                               "E  special ability     R  roar     ESC  pause" };
+            string[] lines = { "WASD  move     MOUSE  look     SHIFT  sprint     SPACE  jump     CTRL  dash (dodge attacks!)",
+                               "LMB  claw combo     HOLD RMB  atomic breath     Q  tail whip     F  stomp  (in the air: ground pound)",
+                               "E  special ability     R  roar     ESC  pause     Grab glowing orbs for energy and health" };
             float hy = H * 0.17f;
-            Raylib.DrawRectangle((int)(W / 2f - 520 * u), (int)(hy - 14 * u), (int)(1040 * u), (int)(118 * u), new Color(0, 0, 0, (int)(150 * a)));
+            Raylib.DrawRectangle((int)(W / 2f - 620 * u), (int)(hy - 14 * u), (int)(1240 * u), (int)(118 * u), new Color(0, 0, 0, (int)(150 * a)));
             for (int i = 0; i < lines.Length; i++) Ui.Txt(lines[i], W / 2f, hy + i * 32 * u, 22 * u, Ui.A(i == 1 ? Ui.Cyan : Ui.Text, a), 1);
         }
 
@@ -253,6 +288,7 @@ public static class Hud
         Ui.Txt("WARNING", Ui.W / 2f, Ui.H * 0.16f, 30 * u, Ui.A(Ui.Danger, a * (0.6f + 0.4f * MathF.Sin(g.Time * 8))), 1, true);
         Ui.GlowTxt(b.Def.Name, Ui.W / 2f, Ui.H * 0.68f, 120 * u, Ui.A(Color.White, a), Ui.A(bc, a), 1);
         Ui.Txt(b.Def.Title, Ui.W / 2f, Ui.H * 0.68f + 128 * u, 30 * u, Ui.A(bc, a), 1);
+        if (b.State != EnemyTitan.St.Emerge) Ui.Txt("SPACE  skip", Ui.W - 40 * u, Ui.H - 60 * u, 18 * u, Ui.A(Ui.Dim, a), 2);
     }
 
     public static Color ToC(Vector3 c) => new((byte)(MX.Sat(c.X) * 255), (byte)(MX.Sat(c.Y) * 255), (byte)(MX.Sat(c.Z) * 255), (byte)255);

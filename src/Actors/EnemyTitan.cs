@@ -23,7 +23,7 @@ public class EnemyDef
 public partial class EnemyTitan
 {
     public enum St { Emerge, Stalk, Windup, Attack, Recover, Stagger, Dead }
-    public enum Atk { Swipe, Charge, Spit, Slam, Beam }
+    public enum Atk { Swipe, Charge, Spit, Slam, Beam, Leap, Flurry, Roar }
 
     public static readonly EnemyDef Skarrgoth = new()
     {
@@ -63,7 +63,9 @@ public partial class EnemyTitan
     public float Poise;
     public float DeathT;
     public bool Removed;
-    public bool Enraged => Hp < Def.Hp * 0.4f;
+    public bool Enraged => phase2;
+    bool phase2, pendingRoar;
+    Vector3 leapFrom, leapTo;
     float phase, walk, rear, time, chargeSpeed, hurtFlash;
     Vector3 chargeDir;
     float beamYaw0, beamYaw1;
@@ -94,6 +96,7 @@ public partial class EnemyTitan
     {
         if (Puppet) { time += dt; Pos.Y = World.Height(Pos.X, Pos.Z); State = St.Stalk; lookTargetYaw = Yaw; Animate(dt, 0); return; }
         time += dt; T += dt;
+        if (pendingRoar && State is St.Stalk or St.Recover or St.Stagger) { pendingRoar = false; Attack = Atk.Roar; Go(St.Windup, 0.35f); }
         hurtFlash = MathF.Max(0, hurtFlash - dt * 3);
         foreach (var k in cds.Keys.ToList()) cds[k] -= dt;
         atkCooldown -= dt;
@@ -173,7 +176,7 @@ public partial class EnemyTitan
         {
             if (State != St.Attack || Attack != Atk.Charge) Pos += MX.Fwd(Yaw) * moveSpeed * dt;
             Pos.X = MX.Clamp(Pos.X, -World.PlayHalf, World.PlayHalf); Pos.Z = MX.Clamp(Pos.Z, -World.PlayHalf, World.PlayHalf);
-            Pos.Y = MX.Damp(Pos.Y, World.Height(Pos.X, Pos.Z), 10, dt);
+            if (!(State == St.Attack && Attack == Atk.Leap)) Pos.Y = MX.Damp(Pos.Y, World.Height(Pos.X, Pos.Z), 10, dt);
             // separate from the player
             float minD = Radius + p.Radius * 0.9f;
             var d2 = MX.Flat(Pos - p.Pos); float dl = d2.Length();
@@ -190,6 +193,9 @@ public partial class EnemyTitan
             }
         }
         lookTargetYaw = MX.YawOf(toP);
+        // an enraged titan snorts hot breath
+        if (Enraged && State != St.Dead && MX.Chance(dt * 2.5f))
+            Effects.Emit(HeadPos + MX.Fwd(Yaw) * 9 * S, MX.Fwd(Yaw) * 14 * S + Vector3.UnitY * 4, 1.3f, 2.5f * S, 9 * S, new Color(220, 215, 210, 110), new Color(200, 200, 200, 0), false, 0.8f, 0f);
         Animate(dt, curSpd);
     }
 
@@ -202,10 +208,12 @@ public partial class EnemyTitan
         if (dist > 90 && dist < 420 && ready(Atk.Charge)) opts.Add((Atk.Charge, 2));
         if (Def.CanSpit && dist > 110 && dist < 650 && ready(Atk.Spit)) opts.Add((Atk.Spit, 2));
         if (Def.HasBeam && dist > 60 && dist < 600 && ready(Atk.Beam)) opts.Add((Atk.Beam, 2.2f));
+        if ((Enraged || Def.Style == 3) && dist > 60 * MathF.Sqrt(S) && dist < 260 * MathF.Sqrt(S) + 120 && ready(Atk.Leap)) opts.Add((Atk.Leap, Def.Style == 3 ? 2.2f : 1.4f));
+        if ((Def.Style == 3 || Enraged) && dist < 75 * S && ready(Atk.Flurry)) opts.Add((Atk.Flurry, Def.Style == 3 ? 3f : 1.5f));
         if (opts.Count == 0) return;
         float tot = opts.Sum(o => o.w), r = MX.R(0, tot);
         foreach (var o in opts) { r -= o.w; if (r <= 0) { Attack = o.a; break; } }
-        float windup = Attack switch { Atk.Swipe => 0.75f, Atk.Slam => 1.1f, Atk.Charge => 1.1f, Atk.Spit => 0.9f, _ => 1.5f };
+        float windup = Attack switch { Atk.Swipe => 0.75f, Atk.Slam => 1.1f, Atk.Charge => 1.1f, Atk.Spit => 0.9f, Atk.Leap => 0.9f, Atk.Flurry => 0.6f, _ => 1.5f };
         if (Enraged) windup *= 0.75f;
         Go(St.Windup, windup);
         if (Attack is Atk.Charge or Atk.Beam or Atk.Slam) Sfx.Play(Snd.EnemyRoar, 0.8f, MX.R(0.95f, 1.15f) / S, Pos);
@@ -220,6 +228,23 @@ public partial class EnemyTitan
             case Atk.Slam: Go(St.Attack, 0.4f); break;
             case Atk.Charge: Go(St.Attack, 2.4f); chargeDir = MX.Fwd(Yaw); chargeSpeed = 0; break;
             case Atk.Spit: Go(St.Attack, 1.2f); spitCount = 0; break;
+            case Atk.Flurry: Go(St.Attack, 1.25f); spitCount = 0; break;
+            case Atk.Roar: Go(St.Attack, 1.8f); break;
+            case Atk.Leap:
+                {
+                    Go(St.Attack, 1.15f);
+                    var p = g.Player;
+                    leapFrom = Pos;
+                    var tgt = p.Pos + MX.Flat(p.Vel) * 0.6f;
+                    var back = MX.Flat(leapFrom - tgt); float bl = back.Length();
+                    leapTo = bl > 1 ? tgt + back / bl * MathF.Min(bl, (Radius + p.Radius) * 0.55f) : tgt;
+                    leapTo.Y = World.Height(leapTo.X, leapTo.Z);
+                    Effects.AddRing(leapTo + Vector3.UnitY * 2, 80 * S, 1.15f, new Vector3(1f, 0.12f, 0.08f));
+                    Effects.AddRing(leapTo + Vector3.UnitY * 2, 50 * S, 1.15f, new Vector3(1f, 0.3f, 0.1f));
+                    Sfx.Play(Snd.Whoosh, 1f, 0.35f, Pos);
+                    Effects.Dust(Pos, 30 * S, 12);
+                }
+                break;
             case Atk.Beam:
                 Go(St.Attack, 2.8f);
                 float c = MX.YawOf(dirP);
@@ -288,6 +313,72 @@ public partial class EnemyTitan
                 }
                 break;
 
+            case Atk.Roar:
+                rear = MX.Damp(rear, 1f, 6, dt);
+                CameraRig.ShakeAt(Pos, 0.08f);
+                if (!hitDone && T > 0.1f)
+                {
+                    hitDone = true; Poise = 0;
+                    Sfx.Play(Snd.EnemyRoar, 1f, 0.75f / MathF.Sqrt(S));
+                    if (Def.Style != 3) { Effects.AddRing(Pos + Vector3.UnitY * 3, 170 * S, 1.2f, Def.Crystal); Effects.AddFlash(BodyCenter, 200 * S, Def.Crystal * 3, 0.5f); }
+                    Effects.AddRing(Pos + Vector3.UnitY * 3, 120 * S, 0.9f, new Vector3(0.7f, 0.65f, 0.6f));
+                    Effects.Dust(Pos, 80 * S, 30);
+                    CameraRig.Shake(1.1f); CameraRig.Aberration(0.8f);
+                    if (dist < 150 * S) p.TakeDamage(25 * dmg, dirP, 48, g);
+                    g.ShowBanner("PHASE 2", $"{Def.Name} IS ENRAGED", Ui.Danger);
+                    foreach (var u in g.Units) u.Suppressed = 3;
+                }
+                if (T >= StateDur) { atkCooldown = 0.4f; Go(St.Recover, 0.3f); }
+                break;
+
+            case Atk.Leap:
+                {
+                    float k = MX.Sat(T / StateDur);
+                    var flat = Vector3.Lerp(leapFrom, leapTo, MX.Smooth(0, 1, k));
+                    float gy = World.Height(flat.X, flat.Z);
+                    Pos = flat with { Y = gy + MathF.Sin(k * MathF.PI) * (45 + 28 * S) };
+                    Yaw = MX.DampAngle(Yaw, MX.YawOf(MX.Flat(leapTo - leapFrom)), 6, dt);
+                    rear = MX.Damp(rear, k < 0.65f ? 0.9f : -0.3f, 8, dt);
+                    if (!hitDone && T >= StateDur)
+                    {
+                        hitDone = true;
+                        Pos.Y = gy;
+                        World.ScoreToPlayer = false; World.Damage(Pos + Vector3.UnitY * 6, 70 * S, 260, DmgSrc.Enemy); World.ScoreToPlayer = true;
+                        Effects.Dust(Pos, 75 * S, 34);
+                        Effects.AddRing(Pos + Vector3.UnitY, 120 * S, 0.9f, Def.Style == 3 ? new Vector3(0.75f, 0.65f, 0.55f) : Def.Crystal);
+                        World.AddScorch(Pos, 55 * S, 0.55f);
+                        CameraRig.ShakeAt(Pos, 1.5f);
+                        Sfx.Play(Snd.Stomp, 1f, 0.5f, Pos); Sfx.Play(Snd.BigExplosion, 0.6f, 0.6f, Pos);
+                        if (MX.FlatDist(Pos, p.Pos) < 80 * S && p.Pos.Y < Pos.Y + 25 * S) p.TakeDamage(85 * dmg, p.Pos - Pos, 45, g);
+                    }
+                    if (T >= StateDur) { cds[Atk.Leap] = Def.Style == 3 ? 8f : 11f; EndAttack(1.3f); }
+                }
+                break;
+
+            case Atk.Flurry:
+                {
+                    rear = MX.Damp(rear, 0.75f, 8, dt);
+                    Yaw = MX.DampAngle(Yaw, MX.YawOf(dirP), 4f, dt);
+                    moveSpeed = Def.Speed * 0.5f;
+                    if (spitCount < 3 && T > 0.15f + spitCount * 0.36f)
+                    {
+                        float side = spitCount % 2 == 0 ? 1 : -1;
+                        spitCount++;
+                        var c = Pos + MX.Fwd(Yaw) * 42 * S + MX.Right(Yaw) * 8 * S * side + Vector3.UnitY * 20 * S;
+                        World.ScoreToPlayer = false; World.Damage(c, 24 * S, 200, DmgSrc.Enemy); World.ScoreToPlayer = true;
+                        Effects.Dust(c, 20 * S, 5);
+                        Sfx.Play(Snd.Whoosh, 0.9f, 0.5f, c);
+                        if (Vector3.Distance(c, p.Center) < 30 * S + p.Radius)
+                        {
+                            bool last = spitCount == 3;
+                            p.TakeDamage((last ? 55 : 35) * dmg, dirP, last ? 42 : 10, g);
+                            Sfx.Play(Snd.Punch, 1f, last ? 0.55f : 0.75f); CameraRig.Shake(last ? 0.9f : 0.4f);
+                        }
+                    }
+                    if (T >= StateDur) { cds[Atk.Flurry] = 5.5f; EndAttack(1.1f); }
+                }
+                break;
+
             case Atk.Spit:
                 rear = MX.Damp(rear, 0.4f, 6, dt);
                 Yaw = MX.DampAngle(Yaw, MX.YawOf(dirP), 3f, dt);
@@ -344,7 +435,9 @@ public partial class EnemyTitan
         if (!Targetable) return false;
         Hp -= dmg;
         hurtFlash = 1;
-        Poise += dmg;
+        bool windup = State == St.Windup && Attack != Atk.Roar;
+        Poise += dmg * (windup ? 2.5f : 1f);
+        if (!phase2 && Hp < Def.Hp * 0.5f && Hp > 0) { phase2 = true; pendingRoar = true; Poise = -dmg; if (State == St.Attack && Attack == Atk.Beam) Sfx.Loop(Snd.BreathLoop, 1, false); if (State is St.Windup or St.Attack && Attack != Atk.Leap) Go(St.Recover, 0.05f); }
         if (Hp <= 0)
         {
             Hp = 0; Go(St.Dead, 0); DeathT = 0;
@@ -353,8 +446,9 @@ public partial class EnemyTitan
             return true;
         }
         float poiseMax = 520 * S;
-        if (Poise > poiseMax && State != St.Stagger)
+        if (Poise > poiseMax && State != St.Stagger && !(State == St.Attack && Attack is Atk.Leap or Atk.Roar))
         {
+            if (windup) g.Bonus(BodyCenter, 3000, "COUNTER!");
             Poise = 0;
             if (State == St.Attack && Attack == Atk.Beam) Sfx.Loop(Snd.BreathLoop, 1, false);
             Go(St.Stagger, 1.6f);

@@ -60,7 +60,7 @@ public partial class PlayerTitan
         float clawTarget(Move m) => Cur != m ? 0 : u < 0.35f ? -MX.Smooth(0, 0.35f, u) : 1 - MX.Smooth(0.75f, 1f, u) * 0.6f;
         swingR = MX.Damp(swingR, clawTarget(Move.Claw1), u < 0.35f ? 10 : 22, dt);
         swingL = MX.Damp(swingL, clawTarget(Move.Claw2), u < 0.35f ? 10 : 22, dt);
-        smash = MX.Damp(smash, Cur == Move.Smash ? (u < 0.5f ? u / 0.5f : 1 + MX.Smooth(0.5f, 0.62f, u)) : 0, u < 0.5f ? 9 : 25, dt);
+        smash = MX.Damp(smash, Cur == Move.Smash ? (u < 0.5f ? u / 0.5f : 1 + MX.Smooth(0.5f, 0.62f, u)) : Pounding ? 0.9f : landSquash > 0.9f ? 1.6f : 0, u < 0.5f ? 9 : 25, dt);
         stompLift = MX.Damp(stompLift, Cur == Move.Stomp ? (u < 0.45f ? MX.Smooth(0, 0.45f, u) : MathF.Max(0, 1 - (u - 0.45f) * 14)) : 0, 18, dt);
         roarPose = MX.Damp(roarPose, Cur == Move.Roar ? bell(0.04f, 0.96f) : (Cur == Move.Special && CurrentSpecial.Id == "rage" ? bell(0, 1) : 0), 5, dt);
         bool charging = Breath is BreathState.Charging or BreathState.Firing || (Cur == Move.Special && CurrentSpecial.Id != "rage");
@@ -100,9 +100,9 @@ public partial class PlayerTitan
         int stance = feet[0].Swing ? 1 : feet[1].Swing ? 0 : -1;
         float swayT = stance == 0 ? 1 : stance == 1 ? -1 : 0;
         sway = MX.Damp(sway, swayT * walkBlend, 5, dt);
-        hipsDrop = MX.Damp(hipsDrop, (smash > 1 ? 3.5f : 0) + stompLift * 1.2f + chargePose * 1.6f + roarPose * -0.8f, 8, dt);
-        float leanT = 0.2f + run * 0.2f + chargePose * 0.08f - roarPose * 0.15f + (smash > 1 ? 0.15f : 0);
-        lean = MX.Damp(lean, leanT, 4, dt);
+        hipsDrop = MX.Damp(hipsDrop, (smash > 1 ? 3.5f : 0) + stompLift * 1.2f + chargePose * 1.6f + roarPose * -0.8f + landSquash * 4.5f + (DashT > 0 ? 2f : 0), landSquash > 0.5f ? 20 : 8, dt);
+        float leanT = 0.2f + run * 0.2f + chargePose * 0.08f - roarPose * 0.15f + (smash > 1 ? 0.15f : 0) + (DashT > 0 ? 0.35f : 0) + (Pounding ? -0.1f : 0);
+        lean = MX.Damp(lean, leanT, DashT > 0 ? 10 : 4, dt);
         roll = MX.Damp(roll, -sway * 0.045f + stompLift * 0.1f, 6, dt);
         var hipsPos = new Vector3(Pos.X, baseY + hipH + bob - hipsDrop * s + MathF.Sin(breathe) * 0.25f * s, Pos.Z)
                     + Vector3.Transform(new Vector3(sway * 1.3f * s, 0, 0), qy);

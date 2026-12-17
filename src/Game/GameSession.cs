@@ -41,6 +41,22 @@ public class GameSession
     public readonly List<(string text, float t, bool big)> Feed = new();
     public string Toast; public float ToastT; public bool ToastWarn;
     public readonly List<(Vector3 pos, string text, float t, bool big)> Popups = new();
+    public string Banner, BannerSub; public float BannerT; public Color BannerCol = Color.White;
+
+    // time
+    float slowT, slowScale = 1f;
+    public float TimeScale => slowT > 0 ? slowScale : 1f;
+    public void SlowMo(float dur, float scale) { if (Attract) return; slowT = MathF.Max(slowT, dur); slowScale = MathF.Min(slowT > dur ? slowScale : 1f, scale); }
+
+    // extra systems
+    public readonly List<Orb> Orbs = new();
+    public Contract Contract;
+    public int ContractsDone, ContractEp;
+    float contractTimer = 22f;
+    int nextMilestone;
+    static readonly (int n, string name)[] Milestones = { (25, "RAMPAGE"), (50, "DEVASTATION"), (100, "CATACLYSM"), (200, "EXTINCTION EVENT"), (400, "WORLD ENDER") };
+    public bool NewBest;
+    float ashTimer;
 
     float tankTimer = 4, heliTimer = 25, jetTimer = 60, attractRoar = 6;
     readonly SaveData save;
@@ -92,6 +108,8 @@ public class GameSession
             n++;
             bool crit = dh < r && src == DmgSrc.Melee;
             float amount = dmg * EnemyMul(src) * (crit ? 1.3f : 1f);
+            if (src != DmgSrc.Breath && amount >= 8)
+                Popups.Add((e.HeadPos + MX.RUnit() * 6 * e.S + Vector3.UnitY * 8 * e.S, crit ? $"CRIT {amount:0}" : $"{amount:0}", crit ? 1.1f : 0.8f, crit));
             if (src != DmgSrc.Breath)
             {
                 var hp = Vector3.Lerp(c, e.BodyCenter, 0.5f);
@@ -148,6 +166,8 @@ public class GameSession
         if (u.Dead) return;
         u.Kill(this);
         UnitsDestroyed++;
+        if (Contract != null && !Contract.Done && !Contract.Failed && (Contract.Kind == Contract.K.Military || (Contract.Kind == Contract.K.Helis && u is Heli))) Contract.Progress++;
+        if (MX.Chance(0.25f)) SpawnOrbs(u.Pos + Vector3.UnitY * 4, 1, true);
         OnScore(u.Pos, u.Points, u.Label, false);
         Player.Energy = MathF.Min(Player.St.MaxEnergy, Player.Energy + 4);
     }
@@ -156,6 +176,9 @@ public class GameSession
     {
         BossesKilled++;
         OnScore(e.BodyCenter, e.Def.Points, $"{e.Def.Name} DEFEATED", true);
+        SlowMo(2.2f, 0.25f);
+        SpawnOrbs(e.BodyCenter, 14, false);
+        ShowBanner($"{e.Def.Name} SLAIN", $"+{(long)(e.Def.Points * Multiplier):N0}", Hud.ToC(e.Def.Crystal));
         for (int i = 0; i < 4; i++) Effects.Explosion(e.BodyCenter + MX.RUnit() * 15 * e.S + Vector3.UnitY * 10 * e.S, 12 * e.S);
         Effects.AddRing(e.Pos + Vector3.UnitY * 2, 200, 1.4f, e.Def.Crystal);
         Sfx.Play(Snd.BigExplosion, 1f, 0.8f);
@@ -201,6 +224,109 @@ public class GameSession
         Effects.AddRing(Player.Pos + Vector3.UnitY * 3, 160 * Player.S, 1.2f, new Vector3(0.6f, 0.6f, 0.7f));
     }
 
+    public void ShowBanner(string text, string sub, Color col)
+    {
+        if (Attract) return;
+        Banner = text; BannerSub = sub; BannerT = 2.6f; BannerCol = col;
+    }
+
+    public void PerfectDodge()
+    {
+        SlowMo(0.6f, 0.3f);
+        Player.Energy = MathF.Min(Player.St.MaxEnergy, Player.Energy + 15);
+        Player.Stamina = Player.St.MaxStamina;
+        Bonus(Player.Center, 1500, "PERFECT DODGE");
+        CameraRig.Aberration(0.9f);
+        Sfx.Play(Snd.Pulse, 0.5f, 1.8f);
+    }
+
+    public void OnGroundPound()
+    {
+        foreach (var u in Units) if (u is Tank && !u.Dead && MX.FlatDist(u.Pos, Player.Pos) < 160 * Player.S) KillUnit(u);
+    }
+
+    /// <summary>Flat bonus points that do not go through the multiplier.</summary>
+    public void Bonus(Vector3 pos, int pts, string label)
+    {
+        if (Attract) return;
+        Score += pts;
+        Feed.Insert(0, ($"+{pts:N0}  {label}", 3.5f, true));
+        if (Feed.Count > 6) Feed.RemoveAt(Feed.Count - 1);
+        Popups.Add((pos, label, 1.4f, true));
+    }
+
+    public void SpawnOrbs(Vector3 pos, int n, bool health)
+    {
+        if (Attract || Orbs.Count > 60) return;
+        for (int i = 0; i < n; i++)
+            Orbs.Add(new Orb { Pos = pos, Vel = MX.RUnit() * MX.R(15, 40) + Vector3.UnitY * MX.R(25, 50), Health = health || MX.Chance(0.3f) });
+    }
+
+    void UpdateOrbs(float dt)
+    {
+        var p = Player;
+        foreach (var o in Orbs)
+        {
+            o.T += dt;
+            var target = p.Center;
+            float d = Vector3.Distance(o.Pos, target);
+            if (o.T > 0.7f && !p.Dead && d < 260 + p.Radius * 4)
+            {
+                var want = Vector3.Normalize(target - o.Pos) * (90 + o.T * 60);
+                o.Vel = MX.Damp(o.Vel, want, 5, dt);
+            }
+            else
+            {
+                o.Vel.Y -= 50 * dt;
+                o.Vel = MX.Damp(o.Vel, new Vector3(0, o.Vel.Y, 0), 1.2f, dt);
+            }
+            o.Pos += o.Vel * dt;
+            float gnd = World.Height(o.Pos.X, o.Pos.Z) + 3;
+            if (o.Pos.Y < gnd) { o.Pos.Y = gnd; o.Vel.Y = MathF.Abs(o.Vel.Y) * 0.4f; }
+            if (d < p.Radius + 12 && o.T > 0.4f && !p.Dead)
+            {
+                o.Dead = true;
+                if (o.Health) p.Hp = MathF.Min(p.St.MaxHp, p.Hp + p.St.MaxHp * 0.03f);
+                else p.Energy = MathF.Min(p.St.MaxEnergy, p.Energy + 7);
+                Effects.GlowPuff(o.Pos, Vector3.Zero, 14, o.Health ? new Color(120, 255, 150, 255) : Hud.ToC(p.St.Glow), 0.3f);
+                Sfx.Play(Snd.UiClick, 0.35f, MX.R(1.5f, 1.9f), null, 0.05f);
+            }
+            if (o.T > 25) o.Dead = true;
+        }
+        Orbs.RemoveAll(o => o.Dead);
+    }
+
+    void UpdateContract(float dt)
+    {
+        if (Final || Attract) return;
+        if (Contract == null || Contract.Done || Contract.Failed)
+        {
+            if (Contract != null) { Contract.EndT -= dt; if (Contract.EndT <= 0) Contract = null; }
+            if (Contract == null && Boss == null) { contractTimer -= dt; if (contractTimer <= 0) { Contract = Contract.Make(Heat, ContractsDone); Notify("NEW CONTRACT: " + Contract.Name); Sfx.Play(Snd.UiClick, 0.8f, 0.8f); } }
+            return;
+        }
+        var c = Contract;
+        if (c.Kind == Contract.K.Combo) c.Progress = Math.Max(c.Progress, Combo);
+        c.Time -= dt;
+        if (c.Progress >= c.Target)
+        {
+            c.Done = true; c.EndT = 3f; ContractsDone++;
+            int cep = 2 + ContractsDone / 3; ContractEp += cep;
+            Bonus(Player.Center + Vector3.UnitY * 20, c.Reward, "CONTRACT COMPLETE");
+            Player.Energy = Player.St.MaxEnergy;
+            ShowBanner("CONTRACT COMPLETE", $"+{c.Reward:N0}   +{cep} EP", Ui.Gold);
+            Sfx.Play(Snd.Evolve, 0.8f, 1.1f);
+            contractTimer = 14f;
+        }
+        else if (c.Time <= 0)
+        {
+            c.Failed = true; c.EndT = 2.5f; contractTimer = 16f;
+            Notify("CONTRACT FAILED", true);
+        }
+    }
+
+    public int EpNow => Progression.EpForRun(Score, BossesKilled) + ContractEp;
+
     public void Notify(string msg, bool warn = false)
     {
         if (Attract) return;
@@ -218,9 +344,27 @@ public class GameSession
         long add = (long)(pts * Multiplier);
         Score += add;
         Player.Energy = MathF.Min(Player.St.MaxEnergy, Player.Energy + (big ? 6f : 0.35f));
+        // combo milestones
+        if (nextMilestone < Milestones.Length && Combo >= Milestones[nextMilestone].n)
+        {
+            var m = Milestones[nextMilestone++];
+            int bonus = m.n * 120;
+            ShowBanner(m.name + "!", $"{m.n} COMBO   +{bonus:N0}", Ui.Gold);
+            Score += bonus;
+            Player.Energy = MathF.Min(Player.St.MaxEnergy, Player.Energy + 25);
+            Sfx.Play(Snd.Evolve, 0.7f, 1.3f);
+            CameraRig.Aberration(0.4f);
+        }
         if (label != null)
         {
-            if (label.Contains("BUILDING") || label.Contains("SKYSCRAPER") || label.Contains("LANDMARK") || label.Contains("SHIP")) BuildingsDestroyed++;
+            bool tower = label.Contains("SKYSCRAPER") || label.Contains("SUPERTALL") || label.Contains("LANDMARK");
+            if (label.Contains("BUILDING") || tower || label.Contains("SHIP")) BuildingsDestroyed++;
+            if (Contract != null && !Contract.Done && !Contract.Failed)
+            {
+                if (Contract.Kind == Contract.K.Towers && tower) Contract.Progress++;
+                if (Contract.Kind == Contract.K.Buildings && (tower || label.Contains("BUILDING"))) Contract.Progress++;
+            }
+            if (tower) SpawnOrbs(pos, label.Contains("LANDMARK") ? 8 : label.Contains("SUPERTALL") ? 5 : 3, false);
             Feed.Insert(0, ($"+{add:N0}  {label}", 3.5f, big));
             if (Feed.Count > 6) Feed.RemoveAt(Feed.Count - 1);
             Popups.Add((pos, $"+{add:N0}", 1.6f, big));
@@ -232,6 +376,8 @@ public class GameSession
     // ------------------------------------------------------------------ update
     public void Update(float dt, Settings settings)
     {
+        float realDt = dt;
+        if (slowT > 0) { slowT -= dt; dt *= slowScale; if (slowT <= 0) slowScale = 1; }
         Time += dt;
         bool input = !Attract && !CameraRig.InCinematic && !Player.Dead;
 
@@ -264,6 +410,20 @@ public class GameSession
         for (int i = Feed.Count - 1; i >= 0; i--) { var f = Feed[i]; f.t -= dt; Feed[i] = f; if (f.t <= 0) Feed.RemoveAt(i); }
         for (int i = Popups.Count - 1; i >= 0; i--) { var f = Popups[i]; f.t -= dt; f.pos.Y += dt * 12; Popups[i] = f; if (f.t <= 0) Popups.RemoveAt(i); }
         ToastT -= dt;
+        BannerT -= realDt;
+        UpdateOrbs(dt);
+        UpdateContract(dt);
+        if (!Attract && Heat >= 3 && !Final && !Renderer.LowQ)
+        {
+            // ash drifting over a burning city
+            ashTimer -= dt;
+            if (ashTimer <= 0)
+            {
+                ashTimer = 0.05f;
+                var cp = CameraRig.Cam.Position + MX.RUnit() * 140 + Vector3.UnitY * 30;
+                Effects.Emit(cp, new Vector3(MX.R(-6, 6), MX.R(-8, -3), MX.R(-6, 6)), 4f, 0.7f, 0.5f, new Color(60, 55, 52, 200), new Color(40, 38, 36, 0), false, 0.2f, 0f);
+            }
+        }
 
         if (!Attract)
         {
@@ -273,12 +433,13 @@ public class GameSession
             if (Player.Dead && Player.DeathT > 3.5f) Over = true;
         }
 
-        CameraRig.Update(dt, Player, input, settings);
+        CameraRig.Update(realDt, Player, input, settings);
         var bossFx = Boss;
         Renderer.Damage = MX.Damp(Renderer.Damage, Player.HurtFlash * 0.5f + (Player.Hp < Player.St.MaxHp * 0.25f ? 0.25f + 0.1f * MathF.Sin(Time * 5) : 0), 8, dt);
         Renderer.Aberration = CameraRig.AberrationAmt + (Player.Raging ? 0.4f : 0);
         Renderer.Letterbox = CameraRig.Letterbox;
         Renderer.Flash = MathF.Max(0, Renderer.Flash - dt * 2);
+        if (TimeScale < 0.9f) Renderer.Aberration = MathF.Max(Renderer.Aberration, 0.3f);
     }
 
     float BeamTraceNoKill(Vector3 o, Vector3 d, float max)
@@ -403,6 +564,13 @@ public class GameSession
         foreach (var e in Enemies) e.Submit();
         foreach (var u in Units) u.Submit(Time);
         foreach (var p in Projectiles) p.Submit();
+        foreach (var o in Orbs)
+        {
+            float pulse = 1 + 0.25f * MathF.Sin(Time * 9 + o.T * 3);
+            var col = o.Health ? new Vector3(0.35f, 1f, 0.5f) : Player.St.Glow;
+            Renderer.Part(MeshKind.Sphere, o.Pos, Quaternion.Identity, new Vector3(2.6f * pulse), col, Shaders.Emissive, 3.5f);
+            Renderer.AddGlow(MeshKind.Sphere, MX.Box(o.Pos, new Vector3(6f * pulse)), col, 0.35f);
+        }
         Effects.SubmitGeometry();
         // city ambient glow lights near the camera
         Renderer.AddLight(Player.Pos + Vector3.UnitY * 120, 260, new Vector3(0.12f, 0.1f, 0.12f));
@@ -423,7 +591,8 @@ public class GameSession
     {
         if (Banked || Attract) return 0;
         Banked = true;
-        int ep = Progression.EpForRun(Score, BossesKilled);
+        int ep = EpNow;
+        NewBest = Score > save.BestScore && Score > 0;
         save.EvolutionPoints += ep;
         save.CareerScore += Score;
         save.BestScore = Math.Max(save.BestScore, Score);

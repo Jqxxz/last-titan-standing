@@ -54,7 +54,13 @@ public class AutoTest
         At(23f, "sweep", () => GameInput.ScriptLook = new Vector2(-6, 0));
         At(26f, "breath-off", () => { GameInput.ScriptSet(Act.Breath, false); GameInput.ScriptLook = Vector2.Zero; });
         Tap(27f, Act.Jump);
-        Shot(27.6f, "12_jump");
+        Shot(27.4f, "12_jump");
+        Tap(27.5f, Act.Stomp);
+        Shot(27.85f, "12b_pound");
+        Tap(28.4f, Act.Dash);
+        Shot(28.6f, "12c_dash");
+        At(28.9f, "orbs", () => { var g = App.Game; g.SpawnOrbs(g.Player.Center + g.Player.Fwd * 120, 6, false); g.ShowBanner("RAMPAGE!", "25 COMBO   +3,000", Ui.Gold); g.Contract = Contract.Make(2, 0); });
+        Shot(29.2f, "12d_banner");
         Tap(29f, Act.Special);
         Shot(29.45f, "13_special");
         At(31f, "summon", () => { var g = App.Game; scoreAtBoss = g.Score; g.Score += 20000; Log.Write($"Score before boss {scoreAtBoss}"); });
@@ -103,10 +109,18 @@ public class AutoTest
         At(16f, "breath off", () => GameInput.ScriptSet(Act.Breath, false));
         At(17f, "log", () => LogState("final fight"));
         Shot(22f, "f04_magorr_attack");
-        At(24f, "kill", () => HitBoss(1.2f));
-        Shot(31f, "f05_final_victory");
-        At(32f, "log", () => LogState("final won"));
-        At(33f, "quit", () => { GameInput.Scripted = false; App.TestBackToMenu(); Report(); App.TestQuit(); });
+        At(23f, "phase2", () => { var b = App.Game.Boss; b?.TakeDamage(b.Def.Hp * 0.55f, Vector3.Zero, App.Game); });
+        Shot(23.6f, "f04b_phase2_roar");
+        At(25f, "log", () => LogState("phase2"));
+        At(25.2f, "dash", () => { GameInput.ScriptSet(Act.Back, true); GameInput.ScriptSet(Act.Dash, true); });
+        At(25.4f, "dash-up", () => { GameInput.ScriptSet(Act.Back, false); GameInput.ScriptSet(Act.Dash, false); });
+        Shot(28f, "f04c_enraged");
+        Shot(31f, "f04d_enraged2");
+        At(34f, "log", () => LogState("enraged fight"));
+        At(34.5f, "kill", () => HitBoss(1.2f));
+        Shot(41f, "f05_final_victory");
+        At(42f, "log", () => LogState("final won"));
+        At(43f, "quit", () => { GameInput.Scripted = false; App.TestBackToMenu(); Report(); App.TestQuit(); });
     }
 
     void PreviewScript()
@@ -201,7 +215,7 @@ public class AutoTest
     {
         var g = App.Game; if (g == null) return;
         var b = g.Boss;
-        Log.Write($"STATE {tag}: score={g.Score} phase={g.Phase} heat={g.Heat} units={g.Units.Count} bossesKilled={g.BossesKilled} victory={g.Victory} boss={(b == null ? "none" : $"{b.Def.Name} hp={b.Hp:0}/{b.Def.Hp:0} state={b.State}")} playerHp={g.Player.Hp:0}");
+        Log.Write($"STATE {tag}: score={g.Score} phase={g.Phase} heat={g.Heat} units={g.Units.Count} bossesKilled={g.BossesKilled} victory={g.Victory} boss={(b == null ? "none" : $"{b.Def.Name} hp={b.Hp:0}/{b.Def.Hp:0} state={b.State}")} playerHp={g.Player.Hp:0} contracts={g.ContractsDone} contract={(g.Contract == null ? "-" : $"{g.Contract.Name} {g.Contract.Progress}/{g.Contract.Target}")} orbs={g.Orbs.Count} dodges={g.Player.PerfectDodges} enraged={(b != null && b.Enraged)}");
     }
 
     static void FaceBoss()

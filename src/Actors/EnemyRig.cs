@@ -309,7 +309,8 @@ public partial class EnemyTitan
                 {
                     // the ape stands up; in the slam wind-up it pounds its chest
                     float beat = State == St.Windup && Attack == Atk.Slam ? MathF.Max(0, MathF.Sin(time * 16 + i * MathF.PI)) : 0;
-                    raised = new Vector3((i == 0 ? 7 : -7) + beat * (i == 0 ? -2 : 2), 30 * rearUp, 20 - beat * 6);
+                    float punch = State == St.Attack && Attack == Atk.Flurry ? MathF.Max(0, MathF.Sin(T * 8.7f + i * MathF.PI)) : 0;
+                    raised = new Vector3((i == 0 ? 7 : -7) + beat * (i == 0 ? -2 : 2), 30 * rearUp - punch * 7, 20 - beat * 6 + punch * 18);
                     if (beat > 0.95f && MX.Chance(0.25f)) { Sfx.Play(Snd.Punch, 0.8f, 0.55f, Pos, 0.12f); CameraRig.ShakeAt(Pos, 0.25f); }
                 }
                 f.Cur = Vector3.Lerp(f.Plant, Pos + Vector3.Transform(raised * s, qy), rearUp);
@@ -357,7 +358,7 @@ public partial class EnemyTitan
         qpose[QB.Chest] = P(QB.Torso, QB.Chest, qpose[QB.Torso].Rot * MX.RotX(-rear * 0.15f));
         // head looks at the player when close
         float lookYaw = MX.Clamp(MX.WrapAngle(lookTargetYaw - Yaw), -0.6f, 0.6f);
-        float open = State == St.Windup || (State == St.Attack && Attack is Atk.Spit or Atk.Beam or Atk.Swipe) ? 0.55f : State == St.Emerge ? 0.4f : 0.06f + MathF.Max(0, MathF.Sin(time * 0.8f)) * 0.05f;
+        float open = State == St.Windup || (State == St.Attack && Attack is Atk.Spit or Atk.Beam or Atk.Swipe or Atk.Flurry) ? 0.55f : State == St.Attack && Attack == Atk.Roar ? 0.9f : State == St.Emerge ? 0.4f : 0.06f + MathF.Max(0, MathF.Sin(time * 0.8f)) * 0.05f;
         jawOpenQ = MX.Damp(jawOpenQ, open, 8, dt);
         var headQ = qy * MX.RotY(lookYaw) * MX.RotX(-rear * 0.25f + MathF.Sin(time * 1.1f) * 0.04f + (State == St.Stagger ? 0.3f : 0));
         qpose[QB.Neck] = P(QB.Chest, QB.Neck, Quaternion.Slerp(qpose[QB.Chest].Rot, headQ, 0.5f));

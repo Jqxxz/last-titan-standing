@@ -19,7 +19,8 @@ Download `LastTitanStanding-win-x64.zip` from **Releases**, unzip the **whole fo
 | **Shift** / **Space** | Sprint / jump (heavy landing shockwave) |
 | **Left click** | Claw combo: swipe, swipe, smash |
 | **Right click (hold)** | Charge and fire atomic breath, aim with the camera |
-| **Q** / **F** | Tail whip / ground stomp |
+| **Q** / **F** | Tail whip / ground stomp (in the air: ground pound) |
+| **Ctrl** / **C** / **Mouse 4** | Dash; dash through an attack for a perfect dodge with slow motion |
 | **E** / **Tab, wheel** | Special ability / switch special |
 | **R** | Roar: restores energy, the military falters |
 | **Esc** · **F11** · **F12** | Pause · fullscreen · screenshot to Pictures |
@@ -34,6 +35,8 @@ Download `LastTitanStanding-win-x64.zip` from **Releases**, unzip the **whole fo
 | **Abilities** | Health, stamina and energy. Breath with charge-up and cooldown, claw combo, tail whip, stomp, jump, roar. Specials: Dorsal Flare, Nuclear Pulse, Titan Rage. |
 | **Enemies** | Campaign: SKARRGOTH (crystal beast from the ocean), ZHARAK (magma behemoth), KRONAXIS (void monarch with a beam). Endless mode adds SERRAKH (storm stalker). Telegraphed AI, stagger and enrage. Tanks, helicopters and jets over 5 threat levels. |
 | **Final battle** | Unlock everything (all titans, every form, every mutation) to open FINAL BATTLE in the main menu: a duel against MAGORR, the Primal Colossus: a giant ape as tall as the skyscrapers that fights only with its fists, knuckle-walks, stands up and pounds its chest. A fully grown titan is just a little smaller. |
+| **Boss fights** | Every titan enters phase 2 at half health with an enrage roar and shockwave, then adds a leap slam (red ring on the ground marks the landing) and punch flurries. Hit a titan during its wind-up to counter and stagger it. Slow-motion finishers. |
+| **Run goals** | Timed contracts (topple skyscrapers, wreck the military, hit a combo, swat helicopters) pay bonus points and EP. Combo milestones at 25, 50, 100, 200 and 400. Glowing orbs from toppled towers refill energy and health. Explosive fuel depots at the harbor go up in chain reactions. |
 | **Scoring** | Combo multiplier up to x8, score feed and popups, boss health bars. |
 | **Progression** | GIGANTISM (10 levels, +12% size each, stacking to about 3x) makes your titan bigger and stronger. Evolution Points from each run (1 per 2,500 points, +8 per titan). 4 forms per titan (Juvenile → Apex → Burning → Thermonuclear) and 9 mutations. Victory, then endless mode. |
 | **Graphics** | HDR rendering with filmic tonemapping, physically based materials (GGX specular, Fresnel, roughness/metalness), wet glossy skin with subsurface tint, soft Poisson-filtered sun shadows, screen-space ambient occlusion and volumetric sun shafts. Adaptive performance scales resolution and draw distance on the fly to hold your monitor's refresh rate; frustum culling and cheaper shadow updates keep every preset fast. Quality presets from **Potato** (50% resolution, no shadows, for old laptops) to **Ultra** (125% supersampling), plus individual options for resolution, shadows, AO, sun shafts, bloom, effects, draw distance and an FPS limit. |

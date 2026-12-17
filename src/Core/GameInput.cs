@@ -3,7 +3,7 @@ using Raylib_cs;
 
 namespace LastTitan;
 
-public enum Act { Forward, Back, Left, Right, Jump, Sprint, Attack, Breath, Tail, Stomp, Special, Roar, Pause, CycleAbility }
+public enum Act { Forward, Back, Left, Right, Jump, Sprint, Attack, Breath, Tail, Stomp, Special, Roar, Pause, CycleAbility, Dash }
 
 /// <summary>Gameplay input. Reads keyboard and mouse, or a scripted override when the autotest drives the game.</summary>
 public static class GameInput
@@ -29,6 +29,7 @@ public static class GameInput
         Act.Roar => Raylib.IsKeyDown(KeyboardKey.R),
         Act.Pause => Raylib.IsKeyDown(KeyboardKey.Escape) || Raylib.IsKeyDown(KeyboardKey.P),
         Act.CycleAbility => Raylib.IsKeyDown(KeyboardKey.Tab),
+        Act.Dash => Raylib.IsKeyDown(KeyboardKey.LeftControl) || Raylib.IsKeyDown(KeyboardKey.C) || Raylib.IsMouseButtonDown(MouseButton.Side),
         _ => false
     };
 
@@ -43,6 +44,7 @@ public static class GameInput
         Act.Roar => Raylib.IsKeyPressed(KeyboardKey.R),
         Act.Pause => Raylib.IsKeyPressed(KeyboardKey.Escape) || Raylib.IsKeyPressed(KeyboardKey.P),
         Act.CycleAbility => Raylib.IsKeyPressed(KeyboardKey.Tab) || Raylib.GetMouseWheelMove() != 0,
+        Act.Dash => Raylib.IsKeyPressed(KeyboardKey.LeftControl) || Raylib.IsKeyPressed(KeyboardKey.C) || Raylib.IsMouseButtonPressed(MouseButton.Side),
         _ => false
     };
 

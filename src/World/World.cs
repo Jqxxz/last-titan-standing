@@ -32,7 +32,7 @@ public class Building
 
 public class Prop
 {
-    public int Kind;   // 0 car, 1 tree, 2 lamp, 3 container, 4 pine, 5 bus
+    public int Kind;   // 0 car, 1 tree, 2 lamp, 3 container, 4 pine, 5 bus, 6 fuel tank
     public Vector3 Pos;
     public float Yaw, R, H;
     public Vector3 Col;
@@ -148,7 +148,7 @@ public static class World
     public static void Generate(int seed)
     {
         rng = new Random(seed);
-        Buildings.Clear(); Props.Clear(); rubble.Clear(); scorches.Clear(); statics.Clear();
+        Buildings.Clear(); Props.Clear(); rubble.Clear(); scorches.Clear(); statics.Clear(); blasts.Clear();
         if (Renderer.TerrainMissing) { Renderer.SetTerrain(BuildTerrain()); terrainLo = Renderer.Register(BuildTerrain(90)); }
 
         int parkA = 13, parkB = 9; // a big central park spanning 2x2 blocks
@@ -323,6 +323,18 @@ public static class World
             var col = cc[rng.Next(cc.Length)];
             for (int s = 0; s < stack; s++)
                 Props.Add(new Prop { Kind = 3, Pos = p + Vector3.UnitY * (s * 2.8f + Height(p.X, p.Z)), Yaw = MathF.PI / 2, R = 7, H = 2.8f, Col = s == 0 ? col : cc[rng.Next(cc.Length)] });
+        }
+        if (Ch(0.6))
+        {
+            // fuel depot: tanks that go up in a chain reaction
+            for (int i = 0; i < 4; i++)
+                for (int j = 0; j < 2; j++)
+                {
+                    var p = new Vector3(cx - 28 + j * 21, 0, cz - 36 + i * 22);
+                    if (Height(p.X, p.Z) < -1) continue;
+                    p.Y = Height(p.X, p.Z);
+                    Props.Add(new Prop { Kind = 6, Pos = p, R = 8.5f, H = RR(10, 14), Col = new Vector3(0.82f, 0.82f, 0.78f) });
+                }
         }
         if (Ch(0.75))
         {
@@ -580,6 +592,9 @@ public static class World
                 Debris.Spawn(p.Pos + Vector3.UnitY * 1.5f, MX.RUnit() * 14 + Vector3.UnitY * 10, new Vector3(12, 2.6f, 2.6f), p.Col, Shaders.Metal, 0);
                 Score(p.Pos, 15, null, false);
                 break;
+            case 6:
+                blasts.Add((p.Pos + Vector3.UnitY * p.H * 0.5f, MX.R(0.08f, 0.3f), ScoreToPlayer));
+                break;
         }
     }
 
@@ -670,8 +685,29 @@ public static class World
     }
 
     // ---------------- update & draw ----------------
+    static readonly List<(Vector3 pos, float t, bool score)> blasts = new();
+
     public static void Update(float dt, float time)
     {
+        // fuel tank chain reactions
+        for (int i = blasts.Count - 1; i >= 0; i--)
+        {
+            var bl = blasts[i]; bl.t -= dt; blasts[i] = bl;
+            if (bl.t > 0) continue;
+            blasts.RemoveAt(i);
+            Effects.Explosion(bl.pos, 20);
+            Effects.AddFire(bl.pos with { Y = Height(bl.pos.X, bl.pos.Z) }, 12, 14);
+            Effects.AddFlash(bl.pos, 220, new Vector3(3f, 1.6f, 0.5f), 0.6f);
+            Effects.AddRing(bl.pos with { Y = Height(bl.pos.X, bl.pos.Z) + 1 }, 70, 0.7f, new Vector3(1f, 0.55f, 0.2f));
+            Debris.Spawn(bl.pos + Vector3.UnitY * 6, MX.RUnit() * 20 + Vector3.UnitY * 50, new Vector3(6, 2, 6), new Vector3(0.5f, 0.5f, 0.48f), Shaders.Metal, 0);
+            Sfx.Play(Snd.BigExplosion, 0.9f, MX.R(0.8f, 1.05f), bl.pos, 0.05f);
+            CameraRig.ShakeAt(bl.pos, 0.7f);
+            bool prev = ScoreToPlayer; ScoreToPlayer = bl.score;
+            Score(bl.pos, 600, "FUEL TANK DETONATED", true);
+            Damage(bl.pos, 40, 500, DmgSrc.Explosion);
+            ScoreToPlayer = prev;
+        }
+
         foreach (var b in Buildings)
         {
             if (!b.Collapsing || b.Gone) continue;
@@ -916,6 +952,11 @@ public static class World
                 break;
             case 3:
                 Renderer.BoxYaw(p.Pos + Vector3.UnitY * 1.4f, p.Yaw, new Vector3(2.6f, 2.7f, 12f), p.Col, Shaders.Metal);
+                break;
+            case 6:
+                Renderer.Limb(MeshKind.Cyl, p.Pos, p.Pos + Vector3.UnitY * p.H, p.R, p.Col, Shaders.Metal);
+                Renderer.Limb(MeshKind.Cyl, p.Pos + Vector3.UnitY * p.H * 0.62f, p.Pos + Vector3.UnitY * p.H * 0.78f, p.R * 1.02f, new Vector3(0.75f, 0.12f, 0.08f), Shaders.Metal);
+                Renderer.Part(MeshKind.Sphere, p.Pos + Vector3.UnitY * p.H, Quaternion.Identity, new Vector3(p.R, p.R * 0.25f, p.R), p.Col * 0.95f, Shaders.Metal);
                 break;
             case 4:
                 Renderer.Add(d2 < 700 * 700 && !Renderer.LowQ ? Meshes.Pine : Meshes.PineLo, MX.Compose(p.Pos, MX.YawQ(p.Pos.Z * 0.31f), new Vector3(p.R / 4f, p.H / 18f, p.R / 4f)), Tint(p.Col, new Vector3(0.1f, 0.19f, 0.09f)), Shaders.Foliage);

@@ -38,6 +38,15 @@ public partial class PlayerTitan
     float sprintHeld;
     public bool Sprinting;
     float hitStop;
+    // dash / dodge
+    public float DashT, DashCd, Invuln;
+    public const float DashCooldown = 1.1f;
+    Vector3 dashDir, moveDir;
+    bool dodgeRewarded;
+    public int PerfectDodges;
+    // ground pound
+    public bool Pounding;
+    float landSquash;
 
 
     public float S => St.Scale;
@@ -65,7 +74,8 @@ public partial class PlayerTitan
         if (hitStop > 0) { hitStop -= dt; dt *= 0.15f; }
         HurtFlash = MathF.Max(0, HurtFlash - dt * 3);
         LastHurt += dt;
-        TailCd -= dt; StompCd -= dt; SpecialCd -= dt; RoarCd -= dt; JumpCd -= dt; Stagger -= dt;
+        TailCd -= dt; StompCd -= dt; SpecialCd -= dt; RoarCd -= dt; JumpCd -= dt; Stagger -= dt; DashCd -= dt; Invuln -= dt;
+        landSquash = MathF.Max(0, landSquash - dt * 3);
         if (RageT > 0) RageT -= dt;
 
         if (Dead) { DeathT += dt; Animate(dt, 0, g); return; }
@@ -80,6 +90,7 @@ public partial class PlayerTitan
         var mv = inputEnabled ? GameInput.Move() : Vector2.Zero;
         var dir = MX.Flat(camRight) * mv.X + MX.Flat(camFwd) * mv.Y;
         if (dir.LengthSquared() > 1e-4f) dir = Vector3.Normalize(dir);
+        moveDir = dir;
         bool wantSprint = inputEnabled && GameInput.Down(Act.Sprint) && mv.LengthSquared() > 0.1f;
         if (wantSprint && Stamina > 1f) { Sprinting = true; sprintHeld += dt; }
         else { Sprinting = false; sprintHeld = 0; }
@@ -97,7 +108,17 @@ public partial class PlayerTitan
 
         var targetVel = dir * speed;
         float accel = Grounded ? 3.2f : 0.8f;
-        Vel = MX.Damp(Vel, targetVel, accel, dt) ;
+        if (DashT > 0)
+        {
+            // dash: a burst of speed that shoulder-checks through anything in the way
+            DashT -= dt;
+            float k = MX.Sat(DashT / 0.38f);
+            Vel = dashDir * St.Speed * (2.2f + 3.4f * k);
+            if (MX.Chance(dt * 30)) Effects.Dust(Pos + MX.RUnit() * 8 * S, 12 * S, 1);
+            if (MX.Chance(dt * 40)) Effects.GlowPuff(Center + MX.RUnit() * 10 * S, -dashDir * 30, 9 * S, ToColor(St.Glow * 0.7f), 0.35f);
+            World.Damage(Pos + dashDir * Radius + Vector3.UnitY * 18 * S, 16 * S, 420 * St.MeleeDmg * DmgMul * dt * 6, DmgSrc.Melee);
+        }
+        else Vel = MX.Damp(Vel, targetVel, accel, dt);
         if (Stagger > 0) Vel = MX.Damp(Vel, Vector3.Zero, 1.5f, dt);
 
         // facing
@@ -125,8 +146,29 @@ public partial class PlayerTitan
         Pos.Y += VelY * dt;
         if (Pos.Y <= ground)
         {
-            if (!Grounded && VelY < -18f)
+            if (Pounding)
             {
+                // ground pound: the whole titan hits the ground like a meteor
+                Pounding = false; landSquash = 1f;
+                float s = S;
+                g.PlayerAttack(Pos + Vector3.UnitY * 6, 95 * s, 190 * St.MeleeDmg * DmgMul, DmgSrc.Stomp, Vector3.UnitY, 34, ring: true);
+                Effects.Dust(Pos, 70 * s, 34);
+                Effects.AddRing(Pos + Vector3.UnitY, 140 * s, 1.0f, new Vector3(1f, 0.78f, 0.5f));
+                Effects.AddRing(Pos + Vector3.UnitY, 80 * s, 0.6f, St.Glow);
+                Effects.AddFlash(Pos + Vector3.UnitY * 10, 120 * s, St.Glow * 2.5f, 0.35f);
+                World.AddScorch(Pos, 70 * s);
+                for (int i = 0; i < 14; i++)
+                {
+                    var dir2 = MX.Flat(MX.RUnit()); if (dir2.LengthSquared() < 0.01f) dir2 = Vector3.UnitX;
+                    Debris.Spawn(Pos + Vector3.Normalize(dir2) * 30 * s + Vector3.UnitY * 3, Vector3.Normalize(dir2) * MX.R(20, 45) + Vector3.UnitY * MX.R(25, 55), new Vector3(MX.R(3, 7), MX.R(2, 5), MX.R(3, 7)) * MathF.Sqrt(s), new Vector3(0.42f, 0.38f, 0.34f), 0, 0);
+                }
+                hitStop = 0.14f; CameraRig.Shake(1.5f); CameraRig.Aberration(0.7f);
+                Sfx.Play(Snd.Stomp, 1f, 0.65f); Sfx.Play(Snd.BigExplosion, 0.7f, 0.7f);
+                g.OnGroundPound();
+            }
+            else if (!Grounded && VelY < -18f)
+            {
+                landSquash = 0.6f;
                 // heavy landing
                 g.PlayerAttack(Pos + Vector3.UnitY * 4, 40 * S, 45 * St.MeleeDmg * DmgMul, DmgSrc.Stomp, Vector3.Zero, 0);
                 Effects.Dust(Pos, 30 * S, 16);
@@ -163,6 +205,29 @@ public partial class PlayerTitan
         }
         if (busyBreath || Stagger > 0) return;
 
+        if (GameInput.Pressed(Act.Dash) && !Pounding)
+        {
+            if (DashCd > 0) { }
+            else if (Stamina < 18) g.Notify("NOT ENOUGH STAMINA", true);
+            else
+            {
+                dashDir = moveDir.LengthSquared() > 0.01f ? moveDir : Fwd;
+                DashT = 0.38f; Invuln = 0.42f; DashCd = DashCooldown; dodgeRewarded = false;
+                Stamina -= 18; Cur = Move.None; combo = 0;
+                Yaw = MX.YawOf(dashDir);
+                Sfx.Play(Snd.Whoosh, 1f, 0.55f); Effects.Dust(Pos, 26 * S, 10);
+                CameraRig.Aberration(0.35f);
+                return;
+            }
+        }
+        // F in the air: ground pound
+        if (GameInput.Pressed(Act.Stomp) && !Grounded && !Pounding && Pos.Y > World.Height(Pos.X, Pos.Z) + 6)
+        {
+            Pounding = true; VelY = -95f; Vel *= 0.3f; Cur = Move.None;
+            Sfx.Play(Snd.Whoosh, 1f, 0.4f);
+            return;
+        }
+
         if (GameInput.Pressed(Act.Attack))
         {
             if (Cur is Move.Claw1 or Move.Claw2 && MoveT > MoveDur * 0.45f) queuedClaw = true;
@@ -185,7 +250,7 @@ public partial class PlayerTitan
         else if (GameInput.Pressed(Act.Jump) && Grounded && JumpCd <= 0)
         {
             if (Stamina < 18) g.Notify("NOT ENOUGH STAMINA", true);
-            else { VelY = 30f; Grounded = false; Stamina -= 18; JumpCd = 1.2f; Sfx.Play(Snd.Whoosh, 0.6f, 0.5f); Effects.Dust(Pos, 20 * S, 8); }
+            else { VelY = 36f; Grounded = false; Stamina -= 18; JumpCd = 1.0f; Sfx.Play(Snd.Whoosh, 0.6f, 0.5f); Effects.Dust(Pos, 20 * S, 8); }
         }
         else if (GameInput.Pressed(Act.Roar))
         {
@@ -237,7 +302,14 @@ public partial class PlayerTitan
                     var side = Cur == Move.Claw1 ? r : -r;
                     var c = Pos + f * 17 * s + side * 3 * s + Vector3.UnitY * 30 * s;
                     int n = g.PlayerAttack(c, 17 * s, 70 * St.MeleeDmg * DmgMul, DmgSrc.Melee, f + side * 0.6f, 18);
-                    if (n > 0) { hitStop = 0.05f; CameraRig.Shake(0.25f); Sfx.Play(Snd.Punch, 1f, MX.R(0.8f, 1.1f)); }
+                    if (n > 0) { hitStop = 0.06f; CameraRig.Shake(0.25f); Sfx.Play(Snd.Punch, 1f, MX.R(0.8f, 1.1f)); }
+                    // slash arc
+                    for (int i = 0; i < 7; i++)
+                    {
+                        float a = (i / 6f - 0.5f) * 1.6f * (Cur == Move.Claw1 ? 1 : -1);
+                        var ap = Pos + (f * MathF.Cos(a) + r * MathF.Sin(a)) * 19 * s + Vector3.UnitY * (26 + i * 1.2f) * s;
+                        Effects.GlowPuff(ap, (r * MathF.Cos(a) - f * MathF.Sin(a)) * 25 * (Cur == Move.Claw1 ? -1 : 1), 3.2f * s, ToColor(St.Glow * 0.5f + new Vector3(0.5f)), 0.16f + i * 0.012f);
+                    }
                     // a lower swipe too so small buildings are not missed
                     g.PlayerAttack(Pos + f * 18 * s + Vector3.UnitY * 14 * s, 13 * s, 50 * St.MeleeDmg * DmgMul, DmgSrc.Melee, f, 8);
                 }
@@ -414,6 +486,12 @@ public partial class PlayerTitan
     public void TakeDamage(float amount, Vector3 knockDir, float knock, GameSession g)
     {
         if (Dead) return;
+        if (Invuln > 0)
+        {
+            // dodged: a hit during the dash is a perfect dodge
+            if (!dodgeRewarded && amount > 5) { dodgeRewarded = true; PerfectDodges++; g.PerfectDodge(); }
+            return;
+        }
         if (Raging) amount *= 0.7f;
         Hp -= amount;
         HurtFlash = 1f; LastHurt = 0;
